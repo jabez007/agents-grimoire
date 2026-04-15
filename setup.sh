@@ -7,39 +7,39 @@ set -euo pipefail
 # Determine project root (current directory of this script)
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 SKILLS_DIR="$PROJECT_ROOT/skills"
-AGENTS_DIR="$PROJECT_ROOT/agents"
+SOULS_DIR="$PROJECT_ROOT/souls"
 
 # --- 1. Select Primary Personality ---
-AVAILABLE_AGENTS=($(ls "$AGENTS_DIR"/*.md 2>/dev/null | xargs -n1 basename | sed 's/\.md$//'))
+AVAILABLE_SOULS=($(ls "$SOULS_DIR"/*.md 2>/dev/null | xargs -n1 basename | sed 's/\.md$//'))
 
-if [ ${#AVAILABLE_AGENTS[@]} -eq 0 ]; then
-  echo "No agent personalities found in $AGENTS_DIR."
-elif [ ${#AVAILABLE_AGENTS[@]} -eq 1 ]; then
-  SELECTED_AGENT="${AVAILABLE_AGENTS[0]}"
-  echo "Defaulting to only available agent: $SELECTED_AGENT"
+if [ ${#AVAILABLE_SOULS[@]} -eq 0 ]; then
+  echo "No agent personalities found in $SOULS_DIR."
+elif [ ${#AVAILABLE_SOULS[@]} -eq 1 ]; then
+  SELECTED_SOUL="${AVAILABLE_SOULS[0]}"
+  echo "Defaulting to only available personality: $SELECTED_SOUL"
 else
   # Check if argument was passed
-  if [ $# -gt 0 ] && [[ " ${AVAILABLE_AGENTS[*]} " =~ " $1 " ]]; then
-    SELECTED_AGENT="$1"
-    echo "Using provided agent: $SELECTED_AGENT"
+  if [ $# -gt 0 ] && [[ " ${AVAILABLE_SOULS[*]} " =~ " $1 " ]]; then
+    SELECTED_SOUL="$1"
+    echo "Using provided personality: $SELECTED_SOUL"
   else
     echo "Please select a primary personality:"
-    for i in "${!AVAILABLE_AGENTS[@]}"; do
-      echo "  $((i + 1))) ${AVAILABLE_AGENTS[i]}"
+    for i in "${!AVAILABLE_SOULS[@]}"; do
+      echo "  $((i + 1))) ${AVAILABLE_SOULS[i]}"
     done
-    read -rp "Enter choice (1-${#AVAILABLE_AGENTS[@]}): " choice
-    if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#AVAILABLE_AGENTS[@]}" ]; then
-      SELECTED_AGENT="${AVAILABLE_AGENTS[$((choice - 1))]}"
+    read -rp "Enter choice (1-${#AVAILABLE_SOULS[@]}): " choice
+    if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#AVAILABLE_SOULS[@]}" ]; then
+      SELECTED_SOUL="${AVAILABLE_SOULS[$((choice - 1))]}"
     else
-      echo "Invalid choice. Defaulting to ${AVAILABLE_AGENTS[0]}."
-      SELECTED_AGENT="${AVAILABLE_AGENTS[0]}"
+      echo "Invalid choice. Defaulting to ${AVAILABLE_SOULS[0]}."
+      SELECTED_SOUL="${AVAILABLE_SOULS[0]}"
     fi
   fi
 fi
 
-if [ -n "${SELECTED_AGENT:-}" ]; then
-  AGENT_SRC="$AGENTS_DIR/$SELECTED_AGENT.md"
-  echo "Activating primary personality globally: $SELECTED_AGENT"
+if [ -n "${SELECTED_SOUL:-}" ]; then
+  SOUL_SRC="$SOULS_DIR/$SELECTED_SOUL.md"
+  echo "Activating primary personality globally: $SELECTED_SOUL"
 
   # Ensure global config directories exist
   mkdir -p "$HOME/.gemini"
@@ -49,15 +49,15 @@ if [ -n "${SELECTED_AGENT:-}" ]; then
   if [ -L "$HOME/.gemini/GEMINI.md" ] || [ -f "$HOME/.gemini/GEMINI.md" ]; then
     echo "  Updating existing Gemini personality link..."
   fi
-  ln -sfv "$AGENT_SRC" "$HOME/.gemini/GEMINI.md"
+  ln -sfv "$SOUL_SRC" "$HOME/.gemini/GEMINI.md"
 
   # Link for Claude Code (Global)
   if [ -L "$HOME/.claude/CLAUDE.md" ] || [ -f "$HOME/.claude/CLAUDE.md" ]; then
     echo "  Updating existing Claude personality link..."
   fi
-  ln -sfv "$AGENT_SRC" "$HOME/.claude/CLAUDE.md"
+  ln -sfv "$SOUL_SRC" "$HOME/.claude/CLAUDE.md"
 
-  echo "  Successfully linked $AGENT_SRC as the global primary personality."
+  echo "  Successfully linked $SOUL_SRC as the global primary personality."
 fi
 
 # --- 2. Link Skills ---

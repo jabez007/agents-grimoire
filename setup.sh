@@ -64,25 +64,41 @@ fi
 # TODO: Support the standard/generic .agents/skills discovery folder
 # for better cross-agent compatibility without explicit linking.
 LINKED_ANY=false
-echo "Linking skills from: $SKILLS_DIR"
 
-# Gemini CLI
+# 2.1 Gemini CLI (Skills & Agents)
 if command -v gemini &>/dev/null; then
-  echo "Linking to Gemini CLI..."
+  echo "Configuring Gemini CLI..."
 
   # Link Skills
+  echo "Linking skills from: $SKILLS_DIR"
   if gemini skills link "$SKILLS_DIR"; then
     echo "  Successfully linked skills to Gemini."
     LINKED_ANY=true
   else
     echo "  Warning: Failed to link skills to Gemini."
   fi
+
+  # Link Agents
+  AGENTS_DIR="$PROJECT_ROOT/agents"
+  GEMINI_AGENTS_HOME="$HOME/.gemini/agents"
+  if [ -d "$AGENTS_DIR" ]; then
+    echo "Linking agents from: $AGENTS_DIR"
+    mkdir -p "$GEMINI_AGENTS_HOME"
+    for agent_file in "$AGENTS_DIR"/*.md; do
+      if [ -f "$agent_file" ]; then
+        ln -sfv "$agent_file" "$GEMINI_AGENTS_HOME/"
+        LINKED_ANY=true
+      fi
+    done
+    echo "  Successfully linked agents to Gemini."
+  fi
 fi
 
-# Claude Code (Anthropic)
+# 2.2 Claude Code (Anthropic)
 if command -v claude &>/dev/null; then
   echo "Linking to Claude Code..."
   # Claude Code uses 'plugin add' for local skill directories
+  echo "Linking skills from: $SKILLS_DIR"
   if claude plugin add "$SKILLS_DIR"; then
     echo "  Successfully linked skills to Claude Code."
     LINKED_ANY=true

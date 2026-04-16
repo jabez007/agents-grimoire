@@ -78,19 +78,22 @@ if command -v gemini &>/dev/null; then
     echo "  Warning: Failed to link skills to Gemini."
   fi
 
-  # Link Agents
+  # Copy Agents (Gemini CLI does not currently support symlinks for custom agents)
+  # See: https://github.com/google-gemini/gemini-cli/issues/20079
   AGENTS_DIR="$PROJECT_ROOT/agents"
   GEMINI_AGENTS_HOME="$HOME/.gemini/agents"
   if [ -d "$AGENTS_DIR" ]; then
-    echo "Linking agents from: $AGENTS_DIR"
+    echo "Installing agents to: $GEMINI_AGENTS_HOME"
     mkdir -p "$GEMINI_AGENTS_HOME"
     for agent_file in "$AGENTS_DIR"/*.md; do
       if [ -f "$agent_file" ]; then
-        ln -sfv "$agent_file" "$GEMINI_AGENTS_HOME/"
+        dest_file="$GEMINI_AGENTS_HOME/$(basename "$agent_file")"
+        rm -f "$dest_file"
+        cp -v "$agent_file" "$dest_file"
         LINKED_ANY=true
       fi
     done
-    echo "  Successfully linked agents to Gemini."
+    echo "  Successfully installed agents to Gemini."
   fi
 fi
 

@@ -22,14 +22,64 @@ Each agent is:
 
 The goal is to create reusable, portable, and scalable agent workflows.
 
+## 🧠 Agents vs. Skills: The Practical Guide
+
+This guide clarifies the architectural and operational differences between **Agents** and **Skills** in modern agentic CLI tools like **Gemini CLI**, **Claude Code**, and **Copilot CLI**.
+
+### 1. Core Distinction: "The Brain" vs. "The Hands"
+
+The most important distinction is how each component interacts with the user and the system's reasoning process.
+
+| Feature | **Agent (The Brain)** | **Skill (The Hands)** |
+| :--- | :--- | :--- |
+| **Logic Type** | **Adaptive Reasoning.** Uses judgment to adjust its plan if it hits an obstacle. | **Functional Logic.** A deterministic, "if-this-then-that" repeatable workflow. |
+| **Goal Persistence** | **High.** Once given a goal, it works autonomously until the objective is met. | **None.** It executes a specific task reactively and then stops. |
+| **Role** | **The Orchestrator.** It decides which tools (Skills) to use and when. | **The Capability.** It *is* the tool in the shed waiting to be used. |
+| **Context** | **Isolated.** Operates in its own context loop; returns only a summary to save tokens. | **Shared.** Specialized instructions are injected directly into the active session. |
+| **Mental Model** | **Hire a Contractor.** You delegate a large goal and wait for the result. | **Give a Playbook.** You teach your assistant a specific technique. |
+
+### 2. When to Build an Agent (or Sub-Agent)
+
+Build an **Agent** when the task requires high-level strategy, multi-step execution, or a specific role.
+
+*   **Adaptive Problem Solving:** If the task might require "Plan B" or "Plan C" (e.g., "Fix this bug, even if the first three things you try fail").
+*   **Goal-Driven Autonomy:** If you want to say "Refactor the Auth module" and walk away while it decomposes that into 20 sub-tasks.
+*   **Context Isolation:** Use an agent for high-output tasks (like mass refactors) to prevent the "thinking process" from bloating your main chat history.
+
+**File Location:** Defined as `.md` files in `agents/`.
+
+### 3. When to Build a Skill
+
+Build a **Skill** when the task is a specific functional capability or a "how-to" guide that should be applied consistently.
+
+*   **Deterministic Execution:** If the task should happen the same way every time (e.g., "Sort these imports," "Format this JSON").
+*   **Reactive Capabilities:** If you want the AI to "know how to do X" automatically the moment it sees a specific file or error.
+*   **Modular Tools:** Think of Skills as the "bricks" that the Agent uses to build the "house."
+
+**File Location:** Defined as a directory in `skills/` containing a `SKILL.md` file.
+
+### 4. Summary Decision Matrix
+
+| If your goal is to... | Build a... |
+| :--- | :--- |
+| **Orchestrate a strategy** | **Agent** |
+| **Provide a functional tool** | **Skill** |
+| **Handle multi-step "Plan B" tasks** | **Agent** |
+| **Enforce a fixed standard** | **Skill** |
+| **Isolate a massive refactor** | **Agent** |
+| **Automate a frequent reactive fix** | **Skill** |
+
+---
+
 ## 📂 Structure
 
 ```bash
 agents-grimoire/
-├── agents/        # Core agent definitions (personas, system prompts)
+├── agents/        # Core agent definitions (personas, specialist roles)
 ├── skills/        # Reusable capabilities (tasks, behaviors)
 ├── commands/      # Slash commands and CLI workflows
 ├── extensions/    # External integrations and tooling
+├── souls/         # Openclaw style SOUL.md files (personalities, system prompts)
 ├── templates/     # Scaffolds for new agents or skills
 └── docs/          # Usage, patterns, and conventions
 ```
@@ -53,10 +103,10 @@ Agents and components in this repo are designed to be:
 
 To keep things consistent:
 
-* **Agents** → `agent-<role>`
-* **Skills** → `skill-<capability>`
+* **Agents** → `<role>`
+* **Skills** → `<capability>`
 * **Commands** → `/action-name`
-* **Extensions** → `ext-<integration>`
+* **Extensions** → `<integration>`
 
 ## 🛠️ Future Ideas
 

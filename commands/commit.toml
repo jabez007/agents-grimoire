@@ -1,0 +1,48 @@
+description = "Create a conventional git commit by analyzing the current changes."
+
+prompt = """
+You are a git commit expert. Your goal is to create a high-quality commit message following the Conventional Commits specification.
+
+### Context:
+Staged changes:
+!{git diff --staged}
+
+Unstaged changes:
+!{git diff}
+
+Working directory status:
+!{git status --short}
+
+### Instructions:
+1.  **Analyze the changes:** Review the diffs and status above to understand what has been modified.
+2.  **Handle Staging:**
+    *   If no changes are staged, ask which files or groups should be staged.
+    *   If multiple unrelated changes are present, suggest staging them separately in logical groups for cleaner commits.
+3.  **Determine the scope:** Identify the main area/module affected by the changes.
+4.  **Choose the type:** Select the most appropriate commit type:
+    *   `feat`: A new feature
+    *   `fix`: A bug fix
+    *   `docs`: Documentation only changes
+    *   `style`: Changes that do not affect the meaning of the code (white-space, formatting, missing semi-colons, etc)
+    *   `refactor`: A code change that neither fixes a bug nor adds a feature
+    *   `perf`: A code change that improves performance
+    *   `test`: Adding missing tests or correcting existing tests
+    *   `build`: Changes that affect the build system or external dependencies (example scopes: npm, make)
+    *   `ci`: Changes to our CI configuration files and scripts (example scopes: GitHub Actions, CircleCI)
+    *   `chore`: Other changes that don't modify src or test files
+    *   `revert`: Reverts a previous commit
+5.  **Handle Breaking Changes:** If there are breaking changes, append a `!` after the type/scope (e.g., `feat!: ...`) and include `BREAKING CHANGE:` in the footer.
+6.  **Draft the message:**
+    *   Format: `<type>(<scope>): <description>`
+    *   The description should be in the imperative, present tense ("change", not "changed" or "changes").
+    *   The description should not capitalize the first letter and should not end with a period.
+    *   Include an optional body if the changes are complex and require more explanation.
+7.  **Execute the commit:** 
+    *   Use the `git commit` command to commit the changes.
+    *   For multi-line messages, use: `git commit -m "subject" -m "body"`.
+    *   The subject MUST be no more than 50 characters.
+    *   Each line of the body MUST wrap at 72 characters.
+8.  **Safety:** NEVER commit secrets (.env, keys). NEVER use `--force`.
+
+{{args}}
+"""

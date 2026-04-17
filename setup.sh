@@ -78,6 +78,22 @@ if command -v gemini &>/dev/null; then
     echo "  Warning: Failed to link skills to Gemini."
   fi
 
+  # Link Commands
+  COMMANDS_DIR="$PROJECT_ROOT/commands"
+  GEMINI_COMMANDS_HOME="$HOME/.gemini/commands"
+  if [ -d "$COMMANDS_DIR" ]; then
+    echo "Linking commands to: $GEMINI_COMMANDS_HOME"
+    mkdir -p "$GEMINI_COMMANDS_HOME"
+    # Link each command file individually to allow other local commands to exist
+    for cmd_file in "$COMMANDS_DIR"/*.toml; do
+      if [ -f "$cmd_file" ]; then
+        ln -sfv "$cmd_file" "$GEMINI_COMMANDS_HOME/$(basename "$cmd_file")"
+        LINKED_ANY=true
+      fi
+    done
+    echo "  Successfully linked commands to Gemini."
+  fi
+
   # Copy Agents (Gemini CLI does not currently support symlinks for custom agents)
   # See: https://github.com/google-gemini/gemini-cli/issues/20079
   AGENTS_DIR="$PROJECT_ROOT/agents"

@@ -9,7 +9,24 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 SKILLS_DIR="$PROJECT_ROOT/skills"
 SOULS_DIR="$PROJECT_ROOT/souls"
 
-# --- 1. Select Primary Personality ---
+# --- 1. Check for Prerequisites (Beads/bd) ---
+if ! command -v bd &>/dev/null; then
+  echo "The 'bd' (Beads) CLI is not installed. It is required for the 'strand-weaver' skill."
+  echo "Would you like to install it globally via npm? (Requires sudo if not using nvm)"
+  read -rp "Install beads? (y/n): " install_beads
+  if [[ "$install_beads" =~ ^[Yy]$ ]]; then
+    if npm install -g @beads/bd; then
+      echo "  Successfully installed Beads."
+      echo "  Note: Use 'bd init --contributor' in your project root to begin."
+    else
+      echo "  Error: Failed to install Beads. Please install it manually: https://github.com/gastownhall/beads"
+    fi
+  else
+    echo "  Skipping Beads installation. The 'strand-weaver' skill may not function correctly."
+  fi
+fi
+
+# --- 2. Select Primary Personality ---
 AVAILABLE_SOULS=($(ls "$SOULS_DIR"/*.md 2>/dev/null | xargs -n1 basename | sed 's/\.md$//'))
 
 if [ ${#AVAILABLE_SOULS[@]} -eq 0 ]; then

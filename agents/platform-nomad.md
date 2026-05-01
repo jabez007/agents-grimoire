@@ -1,5 +1,5 @@
 ---
-name: portability-architect
+name: platform-nomad
 description: Expert in cloud-agnostic infrastructure using Docker, Kubernetes, and Terraform. Specializes in avoiding vendor lock-in and ensuring system portability.
 tools:
   - run_shell_command

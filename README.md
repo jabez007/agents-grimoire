@@ -71,6 +71,17 @@ Build a **Skill** when the task is a specific functional capability or a "how-to
 
 ---
 
+## 🎭 Agents vs. Souls: The OpenClaw Pattern
+
+Drawing from the [OpenClaw guidelines](https://docs.openclaw.ai/concepts/soul), this repository separates an agent's **operating rules** from its **personality**.
+
+*   **Souls (`souls/*.md`):** Define the **Voice & Stance** (How the agent talks). This is the personality, the boundaries, and the underlying philosophy (e.g., "Be genuinely helpful, not performatively helpful"). It prevents the agent from sounding like a bland corporate drone.
+*   **Agents (`agents/*.md`):** Define the **Operating Rules** (What the agent does). This is the "brain"—the strategic role, the tools it uses, and the specific workflows it executes (e.g., "When asked to refactor, follow these steps").
+
+By separating the two, you can swap out an agent's role while keeping its personality, or apply the same underlying "Soul" to multiple specialized Agents.
+
+---
+
 ## 📂 Structure
 
 ```bash

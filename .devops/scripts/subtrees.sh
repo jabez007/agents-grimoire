@@ -132,12 +132,13 @@ while read -r line; do
     continue
   fi
 
-  # Add / update remote
+  # Add / check remote
   if git remote get-url "$remote_name" >/dev/null 2>&1; then
     current_url="$(git remote get-url "$remote_name")"
     if [ "$current_url" != "$repo_url" ]; then
-      echo "Updating remote '$remote_name' URL."
-      run_git remote set-url "$remote_name" "$repo_url"
+      echo "Error: Remote '$remote_name' already exists with a different URL: $current_url"
+      echo "Configured URL: $repo_url"
+      exit 1
     else
       echo "Remote '$remote_name' already configured."
     fi
@@ -152,9 +153,14 @@ while read -r line; do
   if [ -n "$SOURCE_SUBDIR" ]; then
     echo "Preparing split (temporary worktree) of subdirectory '$SOURCE_SUBDIR' from $remote_name/$branch_name..."
     run_git fetch "$remote_name" "$branch_name"
-    # Pre-validate the subdirectory exists in the remote branch tip
-    if ! git show "$remote_name/$branch_name:$SOURCE_SUBDIR" &>/dev/null; then
-      echo "Error: subdirectory '$SOURCE_SUBDIR' not found in $remote_name/$branch_name. Skipping."
+    # Pre-validate the subdirectory exists and is a tree object
+    object_type=$(git cat-file -t "$remote_name/$branch_name:$SOURCE_SUBDIR" 2>/dev/null || echo "none")
+    if [ "$object_type" != "tree" ]; then
+      if [ "$object_type" == "blob" ]; then
+        echo "Error: '$SOURCE_SUBDIR' in $remote_name/$branch_name is a file, but a directory (tree) is required for subtree split."
+      else
+        echo "Error: subdirectory '$SOURCE_SUBDIR' not found in $remote_name/$branch_name. Skipping."
+      fi
       continue
     fi
     # Sanitize branch name by replacing invalid characters with underscores
@@ -227,13 +233,8 @@ while read -r line; do
       if run_git subtree pull --prefix="$local_prefix" "$effective_remote" "$effective_ref" --squash; then
         echo "Subtree update successful."
       else
-        echo "Subtree pull failed for $local_prefix. Attempting re-initialization via 'subtree add'..."
-        if run_git subtree add --prefix="$local_prefix" "$effective_remote" "$effective_ref" --squash; then
-          echo "Re-initialization succeeded. You may re-run the script for future updates."
-        else
-          echo "ERROR: Re-initialization (subtree add) failed for $local_prefix. Manual intervention required."
-          exit 1
-        fi
+        echo "Error: Subtree pull failed for $local_prefix. Manual intervention required (the repo may be in a merge conflict state)."
+        exit 1
       fi
     else
       echo "Error: Fetch from '$remote_name' failed."

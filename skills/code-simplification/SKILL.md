@@ -75,21 +75,21 @@ function getStatusLabel(item: Item): string {
 }
 ```
 
-```typescript
-// UNCLEAR: Chained reduces with inline logic
-const result = items.reduce((acc, item) => ({
-  ...acc,
-  [item.id]: { ...acc[item.id], count: (acc[item.id]?.count ?? 0) + 1 }
-}), {});
+### 4. Create Deep Modules (Information Hiding)
 
-// CLEAR: Named intermediate step
-const countById = new Map<string, number>();
-for (const item of items) {
-  countById.set(item.id, (countById.get(item.id) ?? 0) + 1);
-}
+Inspired by John Ousterhout's *A Philosophy of Software Design*, simplification often means "deepening" a module. A "deep" module provides powerful functionality through a very simple, stable interface.
+
+```
+GOAL: Maximize the "Benefit/Cost" ratio of an interface.
+- Benefit: The functionality provided.
+- Cost: The complexity of the interface (number of arguments, required setup, exposed internal state).
 ```
 
-### 4. Maintain Balance
+- **Hide Complexity**: If a module has 10 public methods but 8 of them are only called in a specific sequence to support the other 2, hide those 8. 
+- **Stable Interfaces**: The interface should rarely change, even if the implementation is completely rewritten.
+- **Avoid Leakage**: Don't let internal implementation details (like database types or specific library objects) leak into the public interface.
+
+### 5. Maintain Balance
 
 Simplification has a failure mode: over-simplification. Watch for these traps:
 
@@ -98,7 +98,7 @@ Simplification has a failure mode: over-simplification. Watch for these traps:
 - **Removing "unnecessary" abstraction** — some abstractions exist for extensibility or testability, not complexity
 - **Optimizing for line count** — fewer lines is not the goal; easier comprehension is
 
-### 5. Scope to What Changed
+### 6. Scope to What Changed
 
 Default to simplifying recently modified code. Avoid drive-by refactors of unrelated code unless explicitly asked to broaden scope. Unscoped simplification creates noise in diffs and risks unintended regressions.
 
@@ -124,15 +124,16 @@ If you can't answer these, you're not ready to simplify. Read more context first
 
 Scan for these patterns — each one is a concrete signal, not a vague smell:
 
-**Structural complexity:**
+**Structural complexity & Deepening:**
 
 | Pattern | Signal | Simplification |
 |---------|--------|----------------|
 | Deep nesting (3+ levels) | Hard to follow control flow | Extract conditions into guard clauses or helper functions |
 | Long functions (50+ lines) | Multiple responsibilities | Split into focused functions with descriptive names |
+| "Shallow" Modules | Interface is almost as complex as implementation | Combine related shallow modules into one "deep" module with a simpler interface |
+| Information Leakage | Internal types/errors exposed to callers | Wrap internal details; expose a generic, stable domain-specific type/error |
+| Temporal Coupling | `init()` must be called before `start()` | Hide the sequence; provide a single `execute()` that handles internal state transitions |
 | Nested ternaries | Requires mental stack to parse | Replace with if/else chains, switch, or lookup objects |
-| Boolean parameter flags | `doThing(true, false, true)` | Replace with options objects or separate functions |
-| Repeated conditionals | Same `if` check in multiple places | Extract to a well-named predicate function |
 
 **Naming and readability:**
 

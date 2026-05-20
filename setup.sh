@@ -62,7 +62,14 @@ if [ -n "${SELECTED_SOUL:-}" ]; then
   mkdir -p "$HOME/.gemini"
   mkdir -p "$HOME/.claude"
   mkdir -p "$HOME/.agents"
+  mkdir -p "$HOME/.codex"
   mkdir -p "$HOME/.gemini/antigravity/skills"
+
+  # Link for Codex CLI (Global)
+  if [ -L "$HOME/.codex/AGENTS.md" ] || [ -f "$HOME/.codex/AGENTS.md" ]; then
+    echo "  Updating existing Codex personality link..."
+  fi
+  ln -sfv "$SOUL_SRC" "$HOME/.codex/AGENTS.md"
 
   # Link for Gemini CLI (Global)
   if [ -L "$HOME/.gemini/GEMINI.md" ] || [ -f "$HOME/.gemini/GEMINI.md" ]; then
@@ -206,8 +213,81 @@ EOF
   fi
 fi
 
+# 2.4 Codex CLI
+if command -v codex &>/dev/null; then
+  echo "Configuring Codex CLI..."
+
+  # Link Skills to ~/.codex/skills
+  if [ -d "$SKILLS_DIR" ]; then
+    echo "  Linking skills to ~/.codex/skills..."
+    mkdir -p "$HOME/.codex/skills"
+    for skill in "$SKILLS_DIR"/*; do
+      if [ -d "$skill" ]; then
+        ln -sfv "$skill" "$HOME/.codex/skills/$(basename "$skill")"
+        LINKED_ANY=true
+      fi
+    done
+  fi
+
+  # Install Agents for Codex (Expects ~/.codex/agents/{name}.toml)
+  AGENTS_DIR="$PROJECT_ROOT/agents"
+  if [ -d "$AGENTS_DIR" ]; then
+    echo "  Installing agents to: ~/.codex/agents..."
+    mkdir -p "$HOME/.codex/agents"
+    for agent_file in "$AGENTS_DIR"/*.md; do
+      if [ -f "$agent_file" ]; then
+        agent_basename=$(basename "$agent_file" .md)
+        # Extract name and description from frontmatter
+        agent_name=$(grep -E "^name:" "$agent_file" | head -n1 | sed 's/^name:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "$agent_basename")
+        agent_desc=$(grep -E "^description:" "$agent_file" | head -n1 | sed 's/^description:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "AI Agent specialist")
+        
+        # Extract instructions (everything after the second ---)
+        instructions=$(awk 'BEGIN {count=0} /^---$/ {count++; next} count >= 2 {print}' "$agent_file")
+        
+        cat > "$HOME/.codex/agents/$agent_basename.toml" <<EOF
+name = "$agent_name"
+description = "$agent_desc"
+
+[instructions]
+text = """
+$instructions
+"""
+EOF
+        LINKED_ANY=true
+      fi
+    done
+  fi
+
+  # Install Commands for Codex (Expects ~/.codex/prompts/{name}.md)
+  COMMANDS_DIR="$PROJECT_ROOT/commands"
+  if [ -d "$COMMANDS_DIR" ]; then
+    echo "  Installing commands to: ~/.codex/prompts..."
+    mkdir -p "$HOME/.codex/prompts"
+    for cmd_file in "$COMMANDS_DIR"/*.toml; do
+      if [ -f "$cmd_file" ]; then
+        cmd_basename=$(basename "$cmd_file" .toml)
+        
+        # Extract prompt content (handling multi-line strings)
+        # This is a bit tricky with sed/grep for TOML, using awk for better reliability
+        cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
+        
+        # Convert Gemini placeholders to Codex placeholders
+        # {{args}} -> $ARGUMENTS
+        # !{cmd} -> instructions to run cmd (since Codex is an agent)
+        cmd_prompt=$(echo "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g')
+        cmd_prompt=$(echo "$cmd_prompt" | sed 's/!{\([^}]*\)}/Run `\1` to get context/g')
+
+        cat > "$HOME/.codex/prompts/$cmd_basename.md" <<EOF
+$cmd_prompt
+EOF
+        LINKED_ANY=true
+      fi
+    done
+  fi
+fi
+
 if [ "$LINKED_ANY" = false ]; then
-  echo "Error: No supported Agent CLI (gemini, claude, agy) found in PATH."
+  echo "Error: No supported Agent CLI (gemini, claude, agy, codex) found in PATH."
   echo "Please install at least one supported CLI to link these skills."
   exit 1
 fi

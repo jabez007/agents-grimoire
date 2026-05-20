@@ -61,6 +61,8 @@ if [ -n "${SELECTED_SOUL:-}" ]; then
   # Ensure global config directories exist
   mkdir -p "$HOME/.gemini"
   mkdir -p "$HOME/.claude"
+  mkdir -p "$HOME/.agents"
+  mkdir -p "$HOME/.gemini/antigravity/skills"
 
   # Link for Gemini CLI (Global)
   if [ -L "$HOME/.gemini/GEMINI.md" ] || [ -f "$HOME/.gemini/GEMINI.md" ]; then
@@ -73,6 +75,12 @@ if [ -n "${SELECTED_SOUL:-}" ]; then
     echo "  Updating existing Claude personality link..."
   fi
   ln -sfv "$SOUL_SRC" "$HOME/.claude/CLAUDE.md"
+
+  # Link for Antigravity CLI (Global - AGENTS.md in ~/.agents)
+  if [ -L "$HOME/.agents/AGENTS.md" ] || [ -f "$HOME/.agents/AGENTS.md" ]; then
+    echo "  Updating existing ~/.agents/AGENTS.md personality link..."
+  fi
+  ln -sfv "$SOUL_SRC" "$HOME/.agents/AGENTS.md"
 
   echo "  Successfully linked $SOUL_SRC as the global primary personality."
 fi
@@ -143,8 +151,63 @@ if command -v claude &>/dev/null; then
   fi
 fi
 
+# 2.3 Antigravity CLI (agy)
+if command -v agy &>/dev/null; then
+  echo "Configuring Antigravity CLI (agy)..."
+
+  # Link Skills to all potential locations (Shared, Antigravity, and Global)
+  SKILL_TARGETS=(
+    "$HOME/.gemini/skills"
+    "$HOME/.gemini/antigravity/skills"
+    "$HOME/.gemini/antigravity-cli/skills"
+  )
+
+  if [ -d "$SKILLS_DIR" ]; then
+    for target in "${SKILL_TARGETS[@]}"; do
+      echo "  Linking skills to: $target"
+      mkdir -p "$target"
+      for skill in "$SKILLS_DIR"/*; do
+        if [ -d "$skill" ]; then
+          ln -sfv "$skill" "$target/$(basename "$skill")"
+          LINKED_ANY=true
+        fi
+      done
+    done
+  fi
+
+  # Install Agents (Antigravity expects agents/{agent_name}/agent.json)
+  AGENTS_DIR="$PROJECT_ROOT/agents"
+  if [ -d "$AGENTS_DIR" ]; then
+    echo "  Installing agents to: $AGY_AGENTS_HOME"
+    mkdir -p "$AGY_AGENTS_HOME"
+    for agent_file in "$AGENTS_DIR"/*.md; do
+      if [ -f "$agent_file" ]; then
+        agent_basename=$(basename "$agent_file" .md)
+        agent_dest_dir="$AGY_AGENTS_HOME/$agent_basename"
+        mkdir -p "$agent_dest_dir"
+
+        # Extract name and description from frontmatter
+        agent_name=$(grep -E "^name:" "$agent_file" | head -n1 | sed 's/^name:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "$agent_basename")
+        agent_desc=$(grep -E "^description:" "$agent_file" | head -n1 | sed 's/^description:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "AI Agent specialist")
+
+        # Generate agent.json
+        cat > "$agent_dest_dir/agent.json" <<EOF
+{
+  "name": "$agent_name",
+  "description": "$agent_desc",
+  "instructions": "$agent_basename.md"
+}
+EOF
+        # Link the instructions file
+        ln -sfv "$agent_file" "$agent_dest_dir/$agent_basename.md"
+        LINKED_ANY=true
+      fi
+    done
+  fi
+fi
+
 if [ "$LINKED_ANY" = false ]; then
-  echo "Error: No supported Agent CLI (gemini, claude) found in PATH."
+  echo "Error: No supported Agent CLI (gemini, claude, agy) found in PATH."
   echo "Please install at least one supported CLI to link these skills."
   exit 1
 fi

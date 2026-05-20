@@ -146,14 +146,63 @@ fi
 
 # 2.2 Claude Code (Anthropic)
 if command -v claude &>/dev/null; then
-  echo "Linking to Claude Code..."
-  # Claude Code uses 'plugin add' for local skill directories
-  echo "Linking skills from: $SKILLS_DIR"
-  if claude plugin add "$SKILLS_DIR"; then
-    echo "  Successfully linked skills to Claude Code."
-    LINKED_ANY=true
-  else
-    echo "  Warning: Failed to link skills to Claude Code."
+  echo "Configuring Claude Code..."
+
+  # 2.2.1 Link Skills to ~/.claude/skills
+  if [ -d "$SKILLS_DIR" ]; then
+    echo "  Linking skills to ~/.claude/skills..."
+    mkdir -p "$HOME/.claude/skills"
+    for skill in "$SKILLS_DIR"/*; do
+      if [ -d "$skill" ]; then
+        ln -sfv "$skill" "$HOME/.claude/skills/$(basename "$skill")"
+        LINKED_ANY=true
+      fi
+    done
+  fi
+
+  # 2.2.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
+  AGENTS_DIR="$PROJECT_ROOT/agents"
+  if [ -d "$AGENTS_DIR" ]; then
+    echo "  Installing agents to: ~/.claude/agents..."
+    mkdir -p "$HOME/.claude/agents"
+    for agent_file in "$AGENTS_DIR"/*.md; do
+      if [ -f "$agent_file" ]; then
+        ln -sfv "$agent_file" "$HOME/.claude/agents/$(basename "$agent_file")"
+        LINKED_ANY=true
+      fi
+    done
+  fi
+
+  # 2.2.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
+  COMMANDS_DIR="$PROJECT_ROOT/commands"
+  if [ -d "$COMMANDS_DIR" ]; then
+    echo "  Installing commands to: ~/.claude/commands..."
+    mkdir -p "$HOME/.claude/commands"
+    for cmd_file in "$COMMANDS_DIR"/*.toml; do
+      if [ -f "$cmd_file" ]; then
+        cmd_basename=$(basename "$cmd_file" .toml)
+        
+        # Extract metadata
+        cmd_desc=$(grep -E "^description:" "$cmd_file" | head -n1 | sed 's/^description:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "Custom command")
+        
+        # Extract prompt content
+        cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
+        
+        # Convert placeholders
+        # {{args}} -> $ARGUMENTS
+        # !{cmd} -> !cmd (Claude uses ! for shell injection)
+        cmd_prompt=$(echo "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g')
+        cmd_prompt=$(echo "$cmd_prompt" | sed 's/!{\([^}]*\)}/!\1/g')
+
+        cat > "$HOME/.claude/commands/$cmd_basename.md" <<EOF
+---
+description: $cmd_desc
+---
+$cmd_prompt
+EOF
+        LINKED_ANY=true
+      fi
+    done
   fi
 fi
 

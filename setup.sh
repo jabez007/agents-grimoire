@@ -8,6 +8,76 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 SKILLS_DIR="$PROJECT_ROOT/skills"
 SOULS_DIR="$PROJECT_ROOT/souls"
+AGENTS_DIR="$PROJECT_ROOT/agents"
+COMMANDS_DIR="$PROJECT_ROOT/commands"
+
+extract_frontmatter_value() {
+  local file="$1"
+  local key="$2"
+
+  awk -v key="$key" '
+    /^---$/ { section++; next }
+    section == 1 && $0 ~ ("^" key ":") {
+      sub("^" key ":[[:space:]]*", "", $0)
+      gsub(/^["'\''"]|["'\''"]$/, "", $0)
+      print
+      exit
+    }
+  ' "$file"
+}
+
+extract_markdown_body() {
+  awk 'BEGIN { section = 0 } /^---$/ { section++; next } section >= 2 { print }' "$1"
+}
+
+extract_toml_string() {
+  local file="$1"
+  local key="$2"
+
+  sed -nE "s/^${key}[[:space:]]*=[[:space:]]*\"(.*)\"$/\1/p" "$file" | head -n1
+}
+
+escape_toml_basic_string() {
+  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+escape_yaml_double_quoted() {
+  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+normalize_agent_prompt() {
+  local source_file="$1"
+  local target_cli="$2"
+  local body
+
+  body="$(extract_markdown_body "$source_file")"
+
+  case "$target_cli" in
+    claude)
+      cat <<EOF
+$body
+
+## Claude Code Notes
+
+- This agent definition was adapted from a cross-CLI source manifest during setup.
+- Use Claude Code native tools and workflows when equivalent generic tool names are mentioned.
+EOF
+      ;;
+    codex)
+      cat <<EOF
+$body
+
+## Codex Notes
+
+- This agent definition was adapted from a cross-CLI source manifest during setup.
+- Use Codex native tools and workflows when equivalent generic tool names are mentioned.
+EOF
+      ;;
+    *)
+      printf '%s\n' "$body"
+      ;;
+  esac
+}
 
 # --- 1. Check for Prerequisites (Beads/bd) ---
 if ! command -v bd &>/dev/null; then
@@ -92,8 +162,8 @@ if [ -n "${SELECTED_SOUL:-}" ]; then
 fi
 
 # --- 2. Link Skills ---
-# TODO: Support the standard/generic .agents/skills discovery folder
-# for better cross-agent compatibility without explicit linking.
+# TODO: Support project-local .agents/skills discovery for better cross-agent
+# compatibility without explicit per-CLI linking.
 LINKED_ANY=false
 
 # 2.1 Gemini CLI (Skills & Agents)
@@ -110,7 +180,6 @@ if command -v gemini &>/dev/null; then
   fi
 
   # Link Commands
-  COMMANDS_DIR="$PROJECT_ROOT/commands"
   GEMINI_COMMANDS_HOME="$HOME/.gemini/commands"
   if [ -d "$COMMANDS_DIR" ]; then
     echo "Linking commands to: $GEMINI_COMMANDS_HOME"
@@ -127,7 +196,6 @@ if command -v gemini &>/dev/null; then
 
   # Copy Agents (Gemini CLI does not currently support symlinks for custom agents)
   # See: https://github.com/google-gemini/gemini-cli/issues/20079
-  AGENTS_DIR="$PROJECT_ROOT/agents"
   GEMINI_AGENTS_HOME="$HOME/.gemini/agents"
   if [ -d "$AGENTS_DIR" ]; then
     echo "Installing agents to: $GEMINI_AGENTS_HOME"
@@ -161,20 +229,33 @@ if command -v claude &>/dev/null; then
   fi
 
   # 2.2.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
-  AGENTS_DIR="$PROJECT_ROOT/agents"
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: ~/.claude/agents..."
     mkdir -p "$HOME/.claude/agents"
     for agent_file in "$AGENTS_DIR"/*.md; do
       if [ -f "$agent_file" ]; then
-        ln -sfv "$agent_file" "$HOME/.claude/agents/$(basename "$agent_file")"
+        agent_basename=$(basename "$agent_file" .md)
+        agent_name=$(extract_frontmatter_value "$agent_file" "name")
+        agent_desc=$(extract_frontmatter_value "$agent_file" "description")
+        agent_name=${agent_name:-$agent_basename}
+        agent_desc=${agent_desc:-AI Agent specialist}
+        agent_prompt=$(normalize_agent_prompt "$agent_file" "claude")
+        escaped_agent_name=$(printf '%s' "$agent_name" | escape_yaml_double_quoted)
+        escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_yaml_double_quoted)
+
+        cat >"$HOME/.claude/agents/$agent_basename.md" <<EOF
+---
+name: "$escaped_agent_name"
+description: "$escaped_agent_desc"
+---
+$agent_prompt
+EOF
         LINKED_ANY=true
       fi
     done
   fi
 
   # 2.2.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
-  COMMANDS_DIR="$PROJECT_ROOT/commands"
   if [ -d "$COMMANDS_DIR" ]; then
     echo "  Installing commands to: ~/.claude/commands..."
     mkdir -p "$HOME/.claude/commands"
@@ -183,7 +264,9 @@ if command -v claude &>/dev/null; then
         cmd_basename=$(basename "$cmd_file" .toml)
         
         # Extract metadata
-        cmd_desc=$(grep -E "^description:" "$cmd_file" | head -n1 | sed 's/^description:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "Custom command")
+        cmd_desc=$(extract_toml_string "$cmd_file" "description")
+        cmd_desc=${cmd_desc:-Custom command}
+        escaped_cmd_desc=$(printf '%s' "$cmd_desc" | escape_yaml_double_quoted)
         
         # Extract prompt content
         cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
@@ -196,7 +279,7 @@ if command -v claude &>/dev/null; then
 
         cat > "$HOME/.claude/commands/$cmd_basename.md" <<EOF
 ---
-description: $cmd_desc
+description: "$escaped_cmd_desc"
 ---
 $cmd_prompt
 EOF
@@ -236,7 +319,6 @@ if command -v agy &>/dev/null; then
   fi
 
   # Install Agents (Antigravity expects agents/{agent_name}/agent.json)
-  AGENTS_DIR="$PROJECT_ROOT/agents"
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: $AGY_AGENTS_HOME"
     mkdir -p "$AGY_AGENTS_HOME"
@@ -270,40 +352,40 @@ fi
 if command -v codex &>/dev/null; then
   echo "Configuring Codex CLI..."
 
-  # Link Skills to ~/.codex/skills
+  # Link skills to the shared user scope that Codex discovers.
   if [ -d "$SKILLS_DIR" ]; then
-    echo "  Linking skills to ~/.codex/skills..."
-    mkdir -p "$HOME/.codex/skills"
+    echo "  Linking skills to ~/.agents/skills..."
+    mkdir -p "$HOME/.agents/skills"
     for skill in "$SKILLS_DIR"/*; do
       if [ -d "$skill" ]; then
-        ln -sfv "$skill" "$HOME/.codex/skills/$(basename "$skill")"
+        ln -sfv "$skill" "$HOME/.agents/skills/$(basename "$skill")"
         LINKED_ANY=true
       fi
     done
   fi
 
   # Install Agents for Codex (Expects ~/.codex/agents/{name}.toml)
-  AGENTS_DIR="$PROJECT_ROOT/agents"
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: ~/.codex/agents..."
     mkdir -p "$HOME/.codex/agents"
     for agent_file in "$AGENTS_DIR"/*.md; do
       if [ -f "$agent_file" ]; then
         agent_basename=$(basename "$agent_file" .md)
-        # Extract name and description from frontmatter
-        agent_name=$(grep -E "^name:" "$agent_file" | head -n1 | sed 's/^name:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "$agent_basename")
-        agent_desc=$(grep -E "^description:" "$agent_file" | head -n1 | sed 's/^description:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "AI Agent specialist")
+        agent_name=$(extract_frontmatter_value "$agent_file" "name")
+        agent_desc=$(extract_frontmatter_value "$agent_file" "description")
+        agent_prompt=$(normalize_agent_prompt "$agent_file" "codex")
+        agent_name=${agent_name:-$agent_basename}
+        agent_desc=${agent_desc:-AI Agent specialist}
 
-        # Extract instructions (everything after the second ---)
-        instructions=$(awk 'BEGIN {count=0} /^---$/ {count++; next} count >= 2 {print}' "$agent_file")
+        escaped_name=$(printf '%s' "$agent_name" | escape_toml_basic_string)
+        escaped_desc=$(printf '%s' "$agent_desc" | escape_toml_basic_string)
+        escaped_prompt=$(printf '%s\n' "$agent_prompt" | escape_toml_basic_string)
 
         cat >"$HOME/.codex/agents/$agent_basename.toml" <<EOF
-name = "$agent_name"
-description = "$agent_desc"
-
-[instructions]
-text = """
-$instructions
+name = "$escaped_name"
+description = "$escaped_desc"
+developer_instructions = """
+$escaped_prompt
 """
 EOF
         LINKED_ANY=true
@@ -311,31 +393,9 @@ EOF
     done
   fi
 
-  # Install Commands for Codex (Expects ~/.codex/prompts/{name}.md)
-  COMMANDS_DIR="$PROJECT_ROOT/commands"
   if [ -d "$COMMANDS_DIR" ]; then
-    echo "  Installing commands to: ~/.codex/prompts..."
-    mkdir -p "$HOME/.codex/prompts"
-    for cmd_file in "$COMMANDS_DIR"/*.toml; do
-      if [ -f "$cmd_file" ]; then
-        cmd_basename=$(basename "$cmd_file" .toml)
-
-        # Extract prompt content (handling multi-line strings)
-        # This is a bit tricky with sed/grep for TOML, using awk for better reliability
-        cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
-
-        # Convert Gemini placeholders to Codex placeholders
-        # {{args}} -> $ARGUMENTS
-        # !{cmd} -> instructions to run cmd (since Codex is an agent)
-        cmd_prompt=$(echo "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g')
-        cmd_prompt=$(echo "$cmd_prompt" | sed 's/!{\([^}]*\)}/Run `\1` to get context/g')
-
-        cat >"$HOME/.codex/prompts/$cmd_basename.md" <<EOF
-$cmd_prompt
-EOF
-        LINKED_ANY=true
-      fi
-    done
+    echo "  Skipping direct command install for Codex CLI."
+    echo "  Codex custom commands should be exposed as skills or plugins; ~/.codex/prompts is not used."
   fi
 fi
 

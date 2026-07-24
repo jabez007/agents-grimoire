@@ -73,6 +73,16 @@ $body
 - Use Codex native tools and workflows when equivalent generic tool names are mentioned.
 EOF
       ;;
+    opencode)
+      cat <<EOF
+$body
+
+## OpenCode Notes
+
+- This agent definition was adapted from a cross-CLI source manifest during setup.
+- Use OpenCode native tools and workflows when equivalent generic tool names are mentioned.
+EOF
+      ;;
     *)
       printf '%s\n' "$body"
       ;;
@@ -133,6 +143,7 @@ if [ -n "${SELECTED_SOUL:-}" ]; then
   mkdir -p "$HOME/.claude"
   mkdir -p "$HOME/.agents"
   mkdir -p "$HOME/.codex"
+  mkdir -p "$HOME/.config/opencode"
 
   # Link for Codex CLI (Global)
   if [ -L "$HOME/.codex/AGENTS.md" ] || [ -f "$HOME/.codex/AGENTS.md" ]; then
@@ -157,6 +168,12 @@ if [ -n "${SELECTED_SOUL:-}" ]; then
     echo "  Updating existing ~/.agents/AGENTS.md personality link..."
   fi
   ln -sfv "$SOUL_SRC" "$HOME/.agents/AGENTS.md"
+
+  # Link for OpenCode (Global)
+  if [ -L "$HOME/.config/opencode/AGENTS.md" ] || [ -f "$HOME/.config/opencode/AGENTS.md" ]; then
+    echo "  Updating existing OpenCode personality link..."
+  fi
+  ln -sfv "$SOUL_SRC" "$HOME/.config/opencode/AGENTS.md"
 
   echo "  Successfully linked $SOUL_SRC as the global primary personality."
 fi
@@ -399,8 +416,75 @@ EOF
   fi
 fi
 
+# 2.5 OpenCode
+if command -v opencode &>/dev/null; then
+  echo "Configuring OpenCode..."
+  OPENCODE_HOME="$HOME/.config/opencode"
+
+  # Link Skills to OpenCode's native global discovery path.
+  if [ -d "$SKILLS_DIR" ]; then
+    echo "  Linking skills to: $OPENCODE_HOME/skills..."
+    mkdir -p "$OPENCODE_HOME/skills"
+    for skill in "$SKILLS_DIR"/*; do
+      if [ -d "$skill" ]; then
+        ln -sfv "$skill" "$OPENCODE_HOME/skills/$(basename "$skill")"
+        LINKED_ANY=true
+      fi
+    done
+  fi
+
+  # Install Agents as OpenCode subagents.
+  if [ -d "$AGENTS_DIR" ]; then
+    echo "  Installing agents to: $OPENCODE_HOME/agents..."
+    mkdir -p "$OPENCODE_HOME/agents"
+    for agent_file in "$AGENTS_DIR"/*.md; do
+      if [ -f "$agent_file" ]; then
+        agent_basename=$(basename "$agent_file" .md)
+        agent_desc=$(extract_frontmatter_value "$agent_file" "description")
+        agent_desc=${agent_desc:-AI Agent specialist}
+        agent_prompt=$(normalize_agent_prompt "$agent_file" "opencode")
+        escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_yaml_double_quoted)
+
+        cat >"$OPENCODE_HOME/agents/$agent_basename.md" <<EOF
+---
+description: "$escaped_agent_desc"
+mode: subagent
+---
+$agent_prompt
+EOF
+        LINKED_ANY=true
+      fi
+    done
+  fi
+
+  # Convert TOML commands to OpenCode's Markdown command format.
+  if [ -d "$COMMANDS_DIR" ]; then
+    echo "  Installing commands to: $OPENCODE_HOME/commands..."
+    mkdir -p "$OPENCODE_HOME/commands"
+    for cmd_file in "$COMMANDS_DIR"/*.toml; do
+      if [ -f "$cmd_file" ]; then
+        cmd_basename=$(basename "$cmd_file" .toml)
+        cmd_desc=$(extract_toml_string "$cmd_file" "description")
+        cmd_desc=${cmd_desc:-Custom command}
+        escaped_cmd_desc=$(printf '%s' "$cmd_desc" | escape_yaml_double_quoted)
+        cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
+        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g')
+        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/!{\([^}]*\)}/!`\1`/g')
+
+        cat >"$OPENCODE_HOME/commands/$cmd_basename.md" <<EOF
+---
+description: "$escaped_cmd_desc"
+---
+$cmd_prompt
+EOF
+        LINKED_ANY=true
+      fi
+    done
+  fi
+fi
+
 if [ "$LINKED_ANY" = false ]; then
-  echo "Error: No supported Agent CLI (gemini, claude, agy, codex) found in PATH."
+  echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode) found in PATH."
   echo "Please install at least one supported CLI to link these skills."
   exit 1
 fi

@@ -10,6 +10,27 @@ It serves as a modular system for managing:
 * Slash commands and workflows
 * Extensions and integrations
 
+## Installation
+
+Run the setup script with the name of the soul you want to install:
+
+```bash
+./setup.sh faolan
+```
+
+The script detects installed CLIs and configures each supported target:
+
+| CLI | Soul | Skills | Agents | Commands |
+| :--- | :--- | :--- | :--- | :--- |
+| Gemini CLI | `~/.gemini/GEMINI.md` | Gemini skill linker | `~/.gemini/agents/` | `~/.gemini/commands/` |
+| Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
+| Antigravity CLI | `~/.agents/AGENTS.md` | Gemini/Antigravity skill paths | `~/.gemini/antigravity/agents/` | — |
+| Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
+| OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
+
+Source files remain in this repository. Setup links files where the target CLI supports
+symlinks and generates target-specific formats where conversion is required.
+
 ## 🔮 Philosophy
 
 This repository treats AI agents as **composable systems**, not one-off prompts.
@@ -24,7 +45,7 @@ The goal is to create reusable, portable, and scalable agent workflows.
 
 ## 🧠 Agents vs. Skills: The Practical Guide
 
-This guide clarifies the architectural and operational differences between **Agents** and **Skills** in modern agentic CLI tools like **Gemini CLI**, **Claude Code**, and **Copilot CLI**.
+This guide clarifies the architectural and operational differences between **Agents** and **Skills** in modern agentic CLI tools like **Gemini CLI**, **Claude Code**, **Codex CLI**, and **OpenCode**.
 
 ### 1. Core Distinction: "The Brain" vs. "The Hands"
 
@@ -139,4 +160,3 @@ To sprinkle in just a *touch* of theme:
 But keep this subtle — think:
 
 > 90% engineering, 10% mystique
-

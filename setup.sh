@@ -11,6 +11,47 @@ SOULS_DIR="$PROJECT_ROOT/souls"
 AGENTS_DIR="$PROJECT_ROOT/agents"
 COMMANDS_DIR="$PROJECT_ROOT/commands"
 
+SOUL_TARGETS=(
+  "$HOME/.codex/AGENTS.md"
+  "$HOME/.gemini/GEMINI.md"
+  "$HOME/.claude/CLAUDE.md"
+  "$HOME/.agents/AGENTS.md"
+  "$HOME/.config/opencode/AGENTS.md"
+)
+
+is_project_soul_link() {
+  local link_path="$1"
+  local link_target
+
+  [ -L "$link_path" ] || return 1
+  link_target="$(readlink "$link_path")"
+
+  [[ "$link_target" == "$SOULS_DIR/"*.md ]] &&
+    [[ "${link_target#"$SOULS_DIR/"}" != */* ]]
+}
+
+has_project_soul_links() {
+  local target
+
+  for target in "${SOUL_TARGETS[@]}"; do
+    if is_project_soul_link "$target"; then
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+disconnect_project_souls() {
+  local target
+
+  for target in "${SOUL_TARGETS[@]}"; do
+    if is_project_soul_link "$target"; then
+      rm -v "$target"
+    fi
+  done
+}
+
 extract_frontmatter_value() {
   local file="$1"
   local key="$2"
@@ -107,34 +148,83 @@ if ! command -v bd &>/dev/null; then
 fi
 
 # --- 2. Select Primary Personality ---
-AVAILABLE_SOULS=($(ls "$SOULS_DIR"/*.md 2>/dev/null | xargs -n1 basename | sed 's/\.md$//'))
+AVAILABLE_SOULS=()
+for soul_file in "$SOULS_DIR"/*.md; do
+  if [ -f "$soul_file" ]; then
+    AVAILABLE_SOULS+=("$(basename "$soul_file" .md)")
+  fi
+done
+SOUL_ACTION="none"
+SELECTED_SOUL=""
 
 if [ ${#AVAILABLE_SOULS[@]} -eq 0 ]; then
   echo "No agent personalities found in $SOULS_DIR."
-elif [ ${#AVAILABLE_SOULS[@]} -eq 1 ]; then
-  SELECTED_SOUL="${AVAILABLE_SOULS[0]}"
-  echo "Defaulting to only available personality: $SELECTED_SOUL"
+fi
+
+if has_project_soul_links; then
+  CAN_DISCONNECT=true
 else
-  # Check if argument was passed
-  if [ $# -gt 0 ] && [[ " ${AVAILABLE_SOULS[*]} " =~ " $1 " ]]; then
-    SELECTED_SOUL="$1"
-    echo "Using provided personality: $SELECTED_SOUL"
+  CAN_DISCONNECT=false
+fi
+
+if [ $# -gt 0 ]; then
+  case "$1" in
+    none | --no-soul)
+      echo "No personality will be selected."
+      ;;
+    disconnect | --disconnect-soul)
+      if [ "$CAN_DISCONNECT" = true ]; then
+        SOUL_ACTION="disconnect"
+      else
+        echo "No project soul links are currently connected."
+      fi
+      ;;
+    *)
+      for soul in "${AVAILABLE_SOULS[@]}"; do
+        if [ "$1" = "$soul" ]; then
+          SELECTED_SOUL="$soul"
+          SOUL_ACTION="activate"
+          echo "Using provided personality: $SELECTED_SOUL"
+          break
+        fi
+      done
+
+      if [ "$SOUL_ACTION" = "none" ]; then
+        echo "Unknown personality or action: $1" >&2
+        exit 1
+      fi
+      ;;
+  esac
+else
+  echo "Please select a primary personality:"
+  for i in "${!AVAILABLE_SOULS[@]}"; do
+    echo "  $((i + 1))) ${AVAILABLE_SOULS[i]}"
+  done
+
+  NO_SOUL_CHOICE=$((${#AVAILABLE_SOULS[@]} + 1))
+  echo "  $NO_SOUL_CHOICE) No soul (leave existing configuration unchanged)"
+
+  LAST_CHOICE=$NO_SOUL_CHOICE
+  if [ "$CAN_DISCONNECT" = true ]; then
+    DISCONNECT_CHOICE=$((NO_SOUL_CHOICE + 1))
+    LAST_CHOICE=$DISCONNECT_CHOICE
+    echo "  $DISCONNECT_CHOICE) Disconnect project soul links"
+  fi
+
+  read -rp "Enter choice (1-$LAST_CHOICE): " choice
+  if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#AVAILABLE_SOULS[@]}" ]; then
+    SELECTED_SOUL="${AVAILABLE_SOULS[$((choice - 1))]}"
+    SOUL_ACTION="activate"
+  elif [ "$choice" = "$NO_SOUL_CHOICE" ]; then
+    echo "No personality selected."
+  elif [ "$CAN_DISCONNECT" = true ] && [ "$choice" = "$DISCONNECT_CHOICE" ]; then
+    SOUL_ACTION="disconnect"
   else
-    echo "Please select a primary personality:"
-    for i in "${!AVAILABLE_SOULS[@]}"; do
-      echo "  $((i + 1))) ${AVAILABLE_SOULS[i]}"
-    done
-    read -rp "Enter choice (1-${#AVAILABLE_SOULS[@]}): " choice
-    if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#AVAILABLE_SOULS[@]}" ]; then
-      SELECTED_SOUL="${AVAILABLE_SOULS[$((choice - 1))]}"
-    else
-      echo "Invalid choice. Defaulting to ${AVAILABLE_SOULS[0]}."
-      SELECTED_SOUL="${AVAILABLE_SOULS[0]}"
-    fi
+    echo "Invalid choice. No personality selected."
   fi
 fi
 
-if [ -n "${SELECTED_SOUL:-}" ]; then
+if [ "$SOUL_ACTION" = "activate" ]; then
   SOUL_SRC="$SOULS_DIR/$SELECTED_SOUL.md"
   echo "Activating primary personality globally: $SELECTED_SOUL"
 
@@ -176,6 +266,10 @@ if [ -n "${SELECTED_SOUL:-}" ]; then
   ln -sfv "$SOUL_SRC" "$HOME/.config/opencode/AGENTS.md"
 
   echo "  Successfully linked $SOUL_SRC as the global primary personality."
+elif [ "$SOUL_ACTION" = "disconnect" ]; then
+  echo "Disconnecting project soul links..."
+  disconnect_project_souls
+  echo "  Successfully disconnected project soul links."
 fi
 
 # --- 2. Link Skills ---
@@ -239,7 +333,7 @@ if command -v claude &>/dev/null; then
     mkdir -p "$HOME/.claude/skills"
     for skill in "$SKILLS_DIR"/*; do
       if [ -d "$skill" ]; then
-        ln -sfv "$skill" "$HOME/.claude/skills/$(basename "$skill")"
+        ln -sfnv "$skill" "$HOME/.claude/skills/$(basename "$skill")"
         LINKED_ANY=true
       fi
     done
@@ -328,7 +422,7 @@ if command -v agy &>/dev/null; then
       echo "  Linking skills to: $target"
       for skill in "$SKILLS_DIR"/*; do
         if [ -d "$skill" ]; then
-          ln -sfv "$skill" "$target/$(basename "$skill")"
+          ln -sfnv "$skill" "$target/$(basename "$skill")"
           LINKED_ANY=true
         fi
       done
@@ -375,7 +469,7 @@ if command -v codex &>/dev/null; then
     mkdir -p "$HOME/.agents/skills"
     for skill in "$SKILLS_DIR"/*; do
       if [ -d "$skill" ]; then
-        ln -sfv "$skill" "$HOME/.agents/skills/$(basename "$skill")"
+        ln -sfnv "$skill" "$HOME/.agents/skills/$(basename "$skill")"
         LINKED_ANY=true
       fi
     done
@@ -427,7 +521,7 @@ if command -v opencode &>/dev/null; then
     mkdir -p "$OPENCODE_HOME/skills"
     for skill in "$SKILLS_DIR"/*; do
       if [ -d "$skill" ]; then
-        ln -sfv "$skill" "$OPENCODE_HOME/skills/$(basename "$skill")"
+        ln -sfnv "$skill" "$OPENCODE_HOME/skills/$(basename "$skill")"
         LINKED_ANY=true
       fi
     done

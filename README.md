@@ -12,11 +12,23 @@ It serves as a modular system for managing:
 
 ## Installation
 
-Run the setup script with the name of the soul you want to install:
+Run the setup script and select a soul, continue without changing the current soul,
+or disconnect existing links to this repository's souls:
+
+```bash
+./setup.sh
+```
+
+You can also provide the choice non-interactively:
 
 ```bash
 ./setup.sh faolan
+./setup.sh none
+./setup.sh disconnect
 ```
+
+`none` leaves existing soul configuration unchanged. `disconnect` removes only soul
+symlinks that point into this repository; regular files and unrelated symlinks are preserved.
 
 The script detects installed CLIs and configures each supported target:
 

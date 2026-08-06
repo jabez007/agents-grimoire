@@ -52,6 +52,48 @@ disconnect_project_souls() {
   done
 }
 
+# Remove links this repository placed that no longer correspond to a source.
+#
+# Setup only ever creates links, so a source that is renamed or deleted leaves
+# its old link behind. Two shapes of stale link result:
+#
+#   dangling  - the source is gone       (e.g. skills/diagnose was removed)
+#   misnamed  - the source was renamed, so the link name no longer matches the
+#               directory it points at   (e.g. a 'prd' link -> product-requirements-document)
+#
+# A misnamed link still resolves, so it never looks broken; it silently
+# registers the same source twice under two names.
+#
+# Only symlinks whose target lives inside this repository are considered. A
+# regular file, or a link pointing anywhere else, belongs to someone else and is
+# never touched.
+prune_project_links() {
+  local dir="$1" entry link_target entry_name pruned=0
+
+  [ -d "$dir" ] || return 0
+
+  for entry in "$dir"/*; do
+    [ -L "$entry" ] || continue
+
+    link_target="$(readlink "$entry")"
+    case "$link_target" in
+    "$PROJECT_ROOT"/*) ;;
+    *) continue ;;
+    esac
+
+    entry_name="$(basename "$entry")"
+    if [ ! -e "$entry" ]; then
+      rm -f "$entry" && echo "    pruned (source gone): $entry"
+      pruned=$((pruned + 1))
+    elif [ "$entry_name" != "$(basename "$link_target")" ]; then
+      rm -f "$entry" && echo "    pruned (renamed to $(basename "$link_target")): $entry"
+      pruned=$((pruned + 1))
+    fi
+  done
+
+  return 0
+}
+
 extract_frontmatter_value() {
   local file="$1"
   local key="$2"
@@ -575,6 +617,53 @@ EOF
       fi
     done
   fi
+fi
+
+# --- 3. Prune Stale Links ---
+# Runs after linking, so anything still pointing into this repository without a
+# matching source is genuinely stale rather than not-yet-created.
+#
+# Note: only symlinked artifacts are pruned. Agents and commands that are
+# generated (Claude, Codex, OpenCode, Gemini) are written as plain files, which
+# are indistinguishable from ones the user wrote by hand, so removing a source
+# still leaves those behind for manual cleanup.
+if [ "$LINKED_ANY" = true ]; then
+  echo "Pruning stale links from previous runs..."
+
+  for prune_dir in \
+    "$HOME/.claude/skills" \
+    "$HOME/.agents/skills" \
+    "$HOME/.config/opencode/skills" \
+    "$HOME/.gemini/skills" \
+    "$HOME/.gemini/antigravity/skills" \
+    "$HOME/.gemini/antigravity-cli/skills" \
+    "$HOME/.gemini/commands"; do
+    prune_project_links "$prune_dir"
+  done
+
+  # Antigravity nests each agent as agents/<name>/<name>.md, where the .md is a
+  # link into this repository. If that link is dangling the whole directory is a
+  # leftover, so drop it along with the agent.json generated beside it.
+  AGY_PRUNE_HOME="$HOME/.gemini/antigravity/agents"
+  if [ -d "$AGY_PRUNE_HOME" ]; then
+    for agent_dir in "$AGY_PRUNE_HOME"/*; do
+      [ -d "$agent_dir" ] || continue
+      agent_link="$agent_dir/$(basename "$agent_dir").md"
+      [ -L "$agent_link" ] || continue
+
+      agent_link_target="$(readlink "$agent_link")"
+      case "$agent_link_target" in
+      "$AGENTS_DIR"/*) ;;
+      *) continue ;;
+      esac
+
+      if [ ! -e "$agent_link" ]; then
+        rm -rf "$agent_dir" && echo "    pruned (source gone): $agent_dir"
+      fi
+    done
+  fi
+
+  echo "  Prune complete."
 fi
 
 if [ "$LINKED_ANY" = false ]; then

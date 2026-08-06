@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 # Setup script for agent-grimoire
 # This script links the skills in the skills/ directory to supported Agent CLIs.
+#
+# Usage:
+#   setup.sh                      # prompt for a personality, configure every CLI found
+#   setup.sh faolan               # use the named personality
+#   setup.sh none                 # leave the current personality unchanged
+#   setup.sh disconnect           # remove this repository's soul links
+#   setup.sh --only=claude        # configure only the listed CLIs
+#   setup.sh --skip=gemini none   # configure everything except the listed CLIs
+#
+# CLI names: gemini, claude, antigravity (alias: agy), codex, opencode.
+# --only and --skip accept comma-separated lists and cannot be combined.
 
 set -euo pipefail
 
@@ -172,6 +183,121 @@ EOF
   esac
 }
 
+# --- 0. Parse CLI Selection Flags ---
+# --only / --skip restrict which CLIs are configured. Useful when one CLI is
+# slow or unavailable and you want to exercise the rest.
+ONLY_CLIS=()
+SKIP_CLIS=()
+CLI_LIST_RESULT=()
+
+# Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
+# rather than echoing, so an unknown name can exit the script instead of only
+# the subshell a command substitution would create.
+parse_cli_list() {
+  local raw_names name normalized
+
+  CLI_LIST_RESULT=()
+  IFS=',' read -r -a raw_names <<<"$1"
+
+  for name in "${raw_names[@]}"; do
+    [ -n "$name" ] || continue
+    case "$name" in
+    agy | antigravity) normalized="antigravity" ;;
+    gemini | claude | codex | opencode) normalized="$name" ;;
+    *)
+      echo "Error: unknown CLI '$name'." >&2
+      echo "Valid names: gemini, claude, antigravity (alias: agy), codex, opencode" >&2
+      exit 1
+      ;;
+    esac
+    CLI_LIST_RESULT+=("$normalized")
+  done
+}
+
+POSITIONAL_ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --only=*)
+    parse_cli_list "${1#*=}"
+    ONLY_CLIS+=("${CLI_LIST_RESULT[@]}")
+    shift
+    ;;
+  --only)
+    [ $# -ge 2 ] || {
+      echo "Error: --only requires a comma-separated list of CLIs." >&2
+      exit 1
+    }
+    parse_cli_list "$2"
+    ONLY_CLIS+=("${CLI_LIST_RESULT[@]}")
+    shift 2
+    ;;
+  --skip=*)
+    parse_cli_list "${1#*=}"
+    SKIP_CLIS+=("${CLI_LIST_RESULT[@]}")
+    shift
+    ;;
+  --skip)
+    [ $# -ge 2 ] || {
+      echo "Error: --skip requires a comma-separated list of CLIs." >&2
+      exit 1
+    }
+    parse_cli_list "$2"
+    SKIP_CLIS+=("${CLI_LIST_RESULT[@]}")
+    shift 2
+    ;;
+  --)
+    shift
+    while [ $# -gt 0 ]; do
+      POSITIONAL_ARGS+=("$1")
+      shift
+    done
+    ;;
+  *)
+    POSITIONAL_ARGS+=("$1")
+    shift
+    ;;
+  esac
+done
+
+if [ "${#ONLY_CLIS[@]}" -gt 0 ] && [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
+  echo "Error: --only and --skip cannot be combined." >&2
+  exit 1
+fi
+
+# Restore the soul argument as $1. Guarded because expanding an empty array
+# under 'set -u' would otherwise leave a single empty positional behind, which
+# the personality selector would reject as an unknown personality.
+if [ "${#POSITIONAL_ARGS[@]}" -gt 0 ]; then
+  set -- "${POSITIONAL_ARGS[@]}"
+else
+  set --
+fi
+
+cli_enabled() {
+  local candidate="$1" name
+
+  if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
+    for name in "${ONLY_CLIS[@]}"; do
+      [ "$name" = "$candidate" ] && return 0
+    done
+    return 1
+  fi
+
+  if [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
+    for name in "${SKIP_CLIS[@]}"; do
+      [ "$name" = "$candidate" ] && return 1
+    done
+  fi
+
+  return 0
+}
+
+if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
+  echo "Configuring only: ${ONLY_CLIS[*]}"
+elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
+  echo "Skipping: ${SKIP_CLIS[*]}"
+fi
+
 # --- 1. Check for Prerequisites (Beads/bd) ---
 if ! command -v bd &>/dev/null; then
   echo "The 'bd' (Beads) CLI is not installed. It is required for the 'strand-weaver' skill."
@@ -320,7 +446,7 @@ fi
 LINKED_ANY=false
 
 # 2.1 Gemini CLI (Skills & Agents)
-if command -v gemini &>/dev/null; then
+if cli_enabled gemini && command -v gemini &>/dev/null; then
   echo "Configuring Gemini CLI..."
 
   # Link Skills
@@ -366,7 +492,7 @@ if command -v gemini &>/dev/null; then
 fi
 
 # 2.2 Claude Code (Anthropic)
-if command -v claude &>/dev/null; then
+if cli_enabled claude && command -v claude &>/dev/null; then
   echo "Configuring Claude Code..."
 
   # 2.2.1 Link Skills to ~/.claude/skills
@@ -443,7 +569,7 @@ EOF
 fi
 
 # 2.3 Antigravity CLI (agy)
-if command -v agy &>/dev/null; then
+if cli_enabled antigravity && command -v agy &>/dev/null; then
   echo "Configuring Antigravity CLI (agy)..."
 
   # Link Skills to all potential locations (Shared, Antigravity, and Global)
@@ -502,7 +628,7 @@ EOF
 fi
 
 # 2.4 Codex CLI
-if command -v codex &>/dev/null; then
+if cli_enabled codex && command -v codex &>/dev/null; then
   echo "Configuring Codex CLI..."
 
   # Link skills to the shared user scope that Codex discovers.
@@ -553,7 +679,7 @@ EOF
 fi
 
 # 2.5 OpenCode
-if command -v opencode &>/dev/null; then
+if cli_enabled opencode && command -v opencode &>/dev/null; then
   echo "Configuring OpenCode..."
   OPENCODE_HOME="$HOME/.config/opencode"
 
@@ -667,8 +793,14 @@ if [ "$LINKED_ANY" = true ]; then
 fi
 
 if [ "$LINKED_ANY" = false ]; then
-  echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode) found in PATH."
-  echo "Please install at least one supported CLI to link these skills."
+  if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
+    echo "Error: none of the selected CLIs (${ONLY_CLIS[*]}) were found in PATH." >&2
+  elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
+    echo "Error: no supported Agent CLI found in PATH after skipping ${SKIP_CLIS[*]}." >&2
+  else
+    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode) found in PATH." >&2
+    echo "Please install at least one supported CLI to link these skills." >&2
+  fi
   exit 1
 fi
 

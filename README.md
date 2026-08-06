@@ -30,6 +30,29 @@ You can also provide the choice non-interactively:
 `none` leaves existing soul configuration unchanged. `disconnect` removes only soul
 symlinks that point into this repository; regular files and unrelated symlinks are preserved.
 
+### Selecting CLIs
+
+By default every supported CLI found in `PATH` is configured. `--only` and `--skip`
+narrow that down, which is useful when one CLI is unavailable or slow:
+
+```bash
+./setup.sh --only=claude              # configure Claude Code and nothing else
+./setup.sh --only=claude,codex none   # several at once, leaving the soul unchanged
+./setup.sh --skip=gemini none         # everything except Gemini
+```
+
+Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex` and `opencode`.
+Both flags take comma-separated lists and cannot be combined.
+
+### Pruning
+
+Setup removes links it previously created that no longer have a source — both links
+whose target is gone and links left behind by a rename, which still resolve and would
+otherwise register one source under two names. Only symlinks pointing into this
+repository are considered; regular files and links elsewhere are never touched.
+Generated agent and command files are not pruned, since they cannot be distinguished
+from hand-written ones.
+
 The script detects installed CLIs and configures each supported target:
 
 | CLI | Soul | Skills | Agents | Commands |

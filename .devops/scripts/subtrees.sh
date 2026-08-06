@@ -148,9 +148,26 @@ while read -r line; do
   echo ""
   echo "--- Processing: $local_prefix (remote: $remote_name, ref: $branch_name) ---"
 
-  # Validate remote ref exists (network check)
-  if ! git ls-remote --exit-code "$repo_url" "$branch_name" &>/dev/null; then
-    echo "Error: Ref '$branch_name' not found at '$repo_url'. Skipping."
+  # Validate remote ref exists (network check).
+  # A missing ref is a config error, not a transient condition, so it is
+  # recorded and fails the run rather than being skipped silently.
+  # ls-remote --exit-code distinguishes the two causes the old message
+  # conflated: 2 means the repo was reachable but has no such ref, anything
+  # else (typically 128) means the repo itself could not be read.
+  # Captured via '||' rather than 'if ! ...' because inside an 'if !' branch
+  # $? is the status of the negation (always 0), not of ls-remote.
+  ls_remote_status=0
+  git ls-remote --exit-code "$repo_url" "$branch_name" &>/dev/null || ls_remote_status=$?
+  if [ "$ls_remote_status" -ne 0 ]; then
+    if [ "$ls_remote_status" -eq 2 ]; then
+      echo "ERROR [$remote_name]: ref '$branch_name' does not exist at '$repo_url'." >&2
+      echo "       The branch was likely renamed or deleted upstream. Update the ref in subtrees.cfg." >&2
+      FAILED_ENTRIES+=("$remote_name: ref '$branch_name' not found upstream (renamed or deleted?)")
+    else
+      echo "ERROR [$remote_name]: could not read '$repo_url' (git ls-remote exit $ls_remote_status)." >&2
+      echo "       Check the URL, your network, and your credentials for private repos." >&2
+      FAILED_ENTRIES+=("$remote_name: repository unreachable at '$repo_url'")
+    fi
     continue
   fi
 

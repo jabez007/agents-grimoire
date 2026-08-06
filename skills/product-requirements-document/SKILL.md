@@ -1,5 +1,5 @@
 ---
-name: product-requirements-document
+name: prd
 description: 'Generate high-quality Product Requirements Documents (PRDs) for software systems and AI-powered features. Includes executive summaries, user stories, technical specifications, and risk analysis.'
 license: MIT
 ---
@@ -24,21 +24,15 @@ Use this skill when:
 
 ## Operational Workflow
 
-### Phase 1: Discovery (The Grilling)
+### Phase 1: Discovery (The Interview)
 
-Before writing a single line of the PRD, you **MUST** engage in a relentless interviewing process. Your goal is to eliminate "vibe-based" requirements and identify every branch of the decision tree.
+Before writing a single line of the PRD, you **MUST** interrogate the user to fill knowledge gaps. Do not assume context.
 
-**The "Grill-Me" Protocol:**
-1.  **Challenge Assumptions**: If the user says "X should be fast," ask "What is the specific latency threshold for failure?"
-2.  **Identify Edge Cases**: Ask "What happens when the network fails?", "What happens when the user has no permissions?", "What if the input is 100x larger than expected?"
-3.  **Resolve Ambiguity**: If a requirement is "intuitive," ask for the specific user flow or design pattern to be followed.
-4.  **Enforce Constraints**: Apply the **Principle of Least Privilege**. Ask what data and permissions this feature *actually* needs, rather than what would be "convenient."
+**Ask about:**
 
-**Key Questions to Answer:**
-- **The Core Problem**: Why are we building this now? What happens if we *don't* build it?
-- **Success Metrics**: How do we know it worked? (Quantitative targets).
-- **Failure Modes**: How does this fail safely? What is the blast radius of a failure?
-- **Constraints**: Tech stack, regulatory requirements, or hard deadlines.
+- **The Core Problem**: Why are we building this now?
+- **Success Metrics**: How do we know it worked?
+- **Constraints**: Budget, tech stack, or deadline?
 
 ### Phase 2: Analysis & Scoping
 

@@ -60,6 +60,28 @@ run_git() {
   fi
 }
 
+# Entries that failed validation. Collected rather than aborted on, so one bad
+# config line cannot block the remaining entries from updating. Reported as a
+# summary at the end, where a non-empty list forces a non-zero exit.
+FAILED_ENTRIES=()
+
+# Resolve the tree-ish used to inspect a remote's contents.
+# The main loop only fetches for real outside dry-run, so in dry-run the
+# remote-tracking ref does not exist and every src= path would look missing.
+# Fetching by URL into FETCH_HEAD reads the real remote in both modes without
+# adding a remote or touching the working tree.
+resolve_remote_treeish() {
+  local remote_name="$1" repo_url="$2" branch_name="$3"
+
+  if [ "$DRY_RUN" -eq 0 ]; then
+    printf '%s/%s' "$remote_name" "$branch_name"
+    return 0
+  fi
+
+  git fetch --quiet "$repo_url" "$branch_name" >/dev/null 2>&1 || return 1
+  printf 'FETCH_HEAD'
+}
+
 # Process each line
 while read -r line; do
   # Skip empty or comment lines
@@ -153,13 +175,24 @@ while read -r line; do
   if [ -n "$SOURCE_SUBDIR" ]; then
     echo "Preparing split (temporary worktree) of subdirectory '$SOURCE_SUBDIR' from $remote_name/$branch_name..."
     run_git fetch "$remote_name" "$branch_name"
-    # Pre-validate the subdirectory exists and is a tree object
-    object_type=$(git cat-file -t "$remote_name/$branch_name:$SOURCE_SUBDIR" 2>/dev/null || echo "none")
+    # Pre-validate the subdirectory exists and is a tree object.
+    # A src= path that has vanished upstream (renamed or removed) is a config
+    # error, not a transient condition: report it loudly and fail the run.
+    if ! treeish="$(resolve_remote_treeish "$remote_name" "$repo_url" "$branch_name")"; then
+      echo "ERROR [$remote_name]: could not fetch '$branch_name' from '$repo_url' to validate src='$SOURCE_SUBDIR'." >&2
+      FAILED_ENTRIES+=("$remote_name: fetch failed while validating src='$SOURCE_SUBDIR'")
+      continue
+    fi
+
+    object_type=$(git cat-file -t "$treeish:$SOURCE_SUBDIR" 2>/dev/null || echo "none")
     if [ "$object_type" != "tree" ]; then
       if [ "$object_type" == "blob" ]; then
-        echo "Error: '$SOURCE_SUBDIR' in $remote_name/$branch_name is a file, but a directory (tree) is required for subtree split."
+        echo "ERROR [$remote_name]: src='$SOURCE_SUBDIR' is a file in $remote_name/$branch_name, but subtree split requires a directory." >&2
+        FAILED_ENTRIES+=("$remote_name: src='$SOURCE_SUBDIR' is a file, not a directory")
       else
-        echo "Error: subdirectory '$SOURCE_SUBDIR' not found in $remote_name/$branch_name. Skipping."
+        echo "ERROR [$remote_name]: src='$SOURCE_SUBDIR' does not exist in $remote_name/$branch_name." >&2
+        echo "       The path was likely renamed or removed upstream. Update '$local_prefix' in subtrees.cfg." >&2
+        FAILED_ENTRIES+=("$remote_name: src='$SOURCE_SUBDIR' not found upstream (renamed or removed?)")
       fi
       continue
     fi
@@ -257,6 +290,20 @@ while read -r line; do
 done <"$CONFIG_FILE"
 
 echo ""
+if [ "${#FAILED_ENTRIES[@]}" -gt 0 ]; then
+  echo "=====================================================================" >&2
+  echo "FAILED: ${#FAILED_ENTRIES[@]} entr$([ "${#FAILED_ENTRIES[@]}" -eq 1 ] && echo y || echo ies) could not be processed:" >&2
+  for failure in "${FAILED_ENTRIES[@]}"; do
+    echo "  - $failure" >&2
+  done
+  echo "=====================================================================" >&2
+  echo "Fix the offending entries in $CONFIG_FILE and re-run." >&2
+  if [ "$DRY_RUN" -eq 0 ]; then
+    echo "Any other entries in this run were processed normally." >&2
+  fi
+  exit 1
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY-RUN complete. No changes made."
 else

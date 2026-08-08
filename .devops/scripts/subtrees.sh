@@ -226,14 +226,16 @@ remote_subdir_object_type() {
 
 # Reject config paths that would escape the repository or be read as options.
 #
-# src= was already checked; local_prefix reaches 'git subtree add --prefix=' and
-# is just as capable of writing outside the tree, and a leading '-' in any field
-# is an option-injection into the git commands built from it.
+# src= was checked before this existed; local_prefix reaches 'git subtree add
+# --prefix=' and is just as capable of writing outside the tree, and a leading
+# '-' in any field is an option-injection into the git commands built from it.
+# Every field gets the leading-'-' check, src= included -- dropping it there
+# would quietly lose validation this script already had.
 validate_entry_paths() {
   local remote_name="$1" repo_url="$2" branch_name="$3" local_prefix="$4" source_subdir="$5"
   local label value
 
-  for label in "repo_url:$repo_url" "ref:$branch_name" "prefix:$local_prefix"; do
+  for label in "repo_url:$repo_url" "ref:$branch_name" "prefix:$local_prefix" "src:$source_subdir"; do
     value="${label#*:}"
     case "$value" in
     -*)

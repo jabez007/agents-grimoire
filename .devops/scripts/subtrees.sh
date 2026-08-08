@@ -111,8 +111,71 @@ sanitize_ref_component() {
   printf '%s' "$1" | tr -c '[:alnum:]_-' '_'
 }
 
+# Throwaway bare repositories used by the dry-run probe below, memoized by
+# "<url> <ref>". Parallel indexed arrays rather than an associative one: these
+# scripts use no bash 4 construct, and macOS still ships bash 3.2.
+#
+# The config vendors many subdirectories out of a handful of upstreams -- at
+# the time of writing 17 src= entries across 6 repositories, one of them fetched
+# six times -- so probing per entry re-downloaded the same history over and
+# over, at roughly 20s and 75MB apiece. Fetch once per (url, ref) instead.
+#
+# A key can also hold PROBE_UNREACHABLE, recording a fetch that already failed
+# so an unreadable remote is reported once rather than retried per entry.
+#
+# The config format is whitespace-delimited, so neither field can itself contain
+# a space and a space is an unambiguous key separator.
+PROBE_UNREACHABLE='!unreachable'
+PROBE_KEYS=()
+PROBE_DIRS=()
+
+# Cached probe directory for a key, or empty when not yet probed.
+probe_lookup() {
+  local key="$1" i
+
+  [ "${#PROBE_KEYS[@]}" -gt 0 ] || return 0
+
+  for i in "${!PROBE_KEYS[@]}"; do
+    if [ "${PROBE_KEYS[$i]}" = "$key" ]; then
+      printf '%s' "${PROBE_DIRS[$i]}"
+      return 0
+    fi
+  done
+
+  return 0
+}
+
+# Drop every probe directory. Registered on EXIT so an interrupt part way
+# through a dry-run does not strand them in TMPDIR.
+#
+# Only dry-run creates probes, and the split path that installs its own EXIT
+# trap runs only outside dry-run, so the two never contend for the trap.
+cleanup_probe_dirs() {
+  local dir
+
+  [ "${#PROBE_DIRS[@]}" -gt 0 ] || return 0
+
+  for dir in "${PROBE_DIRS[@]}"; do
+    if [ "$dir" != "$PROBE_UNREACHABLE" ]; then
+      rm -rf "$dir"
+    fi
+  done
+
+  PROBE_KEYS=()
+  PROBE_DIRS=()
+}
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  trap cleanup_probe_dirs EXIT
+fi
+
 # Report the object type at <subdir> of a remote's <branch>, as one of
 # 'tree', 'blob', 'none' (path absent) or 'unreachable' (remote unreadable).
+#
+# Assigns to REMOTE_SUBDIR_TYPE rather than printing, so callers do not need a
+# command substitution to read the result. That matters: a substitution runs in
+# a subshell, and the probe cache above would not survive one -- every entry
+# would re-fetch and every probe directory would leak.
 #
 # Outside dry-run the main loop has already fetched, so the remote-tracking ref
 # answers directly. In dry-run nothing has been fetched, and reading the real
@@ -128,26 +191,37 @@ sanitize_ref_component() {
 # So the dry-run probe fetches into a throwaway bare repo instead. Nothing
 # enters this repository's object store, which is what makes dry-run genuinely
 # read-only.
+REMOTE_SUBDIR_TYPE=""
 remote_subdir_object_type() {
   local remote_name="$1" repo_url="$2" branch_name="$3" subdir="$4"
-  local probe_dir object_type
+  local key probe_dir
 
   if [ "$DRY_RUN" -eq 0 ]; then
-    git cat-file -t "$remote_name/$branch_name:$subdir" 2>/dev/null || printf 'none'
+    REMOTE_SUBDIR_TYPE="$(git cat-file -t "$remote_name/$branch_name:$subdir" 2>/dev/null || printf 'none')"
     return 0
   fi
 
-  probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/subtree_probe_XXXXXX")"
-  if ! git init --bare --quiet "$probe_dir" >/dev/null 2>&1 ||
-    ! git --git-dir="$probe_dir" fetch --quiet --depth 1 "$repo_url" "$branch_name" >/dev/null 2>&1; then
-    rm -rf "$probe_dir"
-    printf 'unreachable'
+  key="$repo_url $branch_name"
+  probe_dir="$(probe_lookup "$key")"
+
+  if [ -z "$probe_dir" ]; then
+    probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/subtree_probe_XXXXXX")"
+    if ! git init --bare --quiet "$probe_dir" >/dev/null 2>&1 ||
+      ! git --git-dir="$probe_dir" fetch --quiet --depth 1 "$repo_url" "$branch_name" >/dev/null 2>&1; then
+      rm -rf "$probe_dir"
+      probe_dir="$PROBE_UNREACHABLE"
+    fi
+    PROBE_KEYS+=("$key")
+    PROBE_DIRS+=("$probe_dir")
+  fi
+
+  if [ "$probe_dir" = "$PROBE_UNREACHABLE" ]; then
+    REMOTE_SUBDIR_TYPE="unreachable"
     return 0
   fi
 
-  object_type="$(git --git-dir="$probe_dir" cat-file -t "FETCH_HEAD:$subdir" 2>/dev/null || printf 'none')"
-  rm -rf "$probe_dir"
-  printf '%s' "$object_type"
+  # Only ever one fetch per probe directory, so FETCH_HEAD is unambiguous.
+  REMOTE_SUBDIR_TYPE="$(git --git-dir="$probe_dir" cat-file -t "FETCH_HEAD:$subdir" 2>/dev/null || printf 'none')"
 }
 
 # Reject config paths that would escape the repository or be read as options.
@@ -384,7 +458,9 @@ while read -r line <&3; do
     # Pre-validate the subdirectory exists and is a tree object.
     # A src= path that has vanished upstream (renamed or removed) is a config
     # error, not a transient condition: report it loudly and fail the run.
-    object_type=$(remote_subdir_object_type "$remote_name" "$repo_url" "$branch_name" "$SOURCE_SUBDIR")
+    # Called bare, not in $(...), so the probe cache survives the call.
+    remote_subdir_object_type "$remote_name" "$repo_url" "$branch_name" "$SOURCE_SUBDIR"
+    object_type="$REMOTE_SUBDIR_TYPE"
     if [ "$object_type" = "unreachable" ]; then
       echo "ERROR [$remote_name]: could not fetch '$branch_name' from '$repo_url' to validate src='$SOURCE_SUBDIR'." >&2
       FAILED_ENTRIES+=("$remote_name: fetch failed while validating src='$SOURCE_SUBDIR'")

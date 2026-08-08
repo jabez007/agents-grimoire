@@ -485,10 +485,14 @@ if [ "$SOUL_ACTION" = "activate" ]; then
   link_soul_for "$HOME/.claude/CLAUDE.md" "Claude" claude
   link_soul_for "$HOME/.config/opencode/AGENTS.md" "OpenCode" opencode
 
-  # ~/.agents is the shared cross-CLI scope: Antigravity reads AGENTS.md here,
-  # and section 2.4 installs Codex skills alongside it. Gate it on either, so
-  # '--only=codex' does not silently drop the personality.
-  link_soul_for "$HOME/.agents/AGENTS.md" "Antigravity/Codex shared" antigravity codex
+  # Antigravity only. Section 2.4 does install Codex skills into ~/.agents/skills,
+  # but Codex reads its global instructions from $CODEX_HOME/AGENTS.md -- that is
+  # ~/.codex/AGENTS.md, linked above -- and never from ~/.agents/AGENTS.md.
+  # Verified with 'codex debug prompt-input', which renders the model-visible
+  # prompt offline: a marker in $CODEX_HOME/AGENTS.md appears, the same marker in
+  # $HOME/.agents/AGENTS.md does not. Gating this on codex as well would write a
+  # file no CLI in a '--only=codex' run reads.
+  link_soul_for "$HOME/.agents/AGENTS.md" "Antigravity" antigravity
 
   echo "  Successfully linked $SOUL_SRC as the global primary personality."
 elif [ "$SOUL_ACTION" = "disconnect" ]; then

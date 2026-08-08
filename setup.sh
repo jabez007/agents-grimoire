@@ -616,13 +616,24 @@ EOF
         # plain assignment, so 'set -e' would abort the run here -- half way
         # through section 2, with skills and agents already installed and
         # Antigravity, Codex and OpenCode never reached.
+        #
+        # The entries are joined by awk rather than 'paste -sd , | sed s/,/, /':
+        # that sed put a space after every comma in the output, including the
+        # ones inside a command, so '!{git log --pretty=format:%h,%s}' became
+        # 'Bash(git log --pretty=format:%h, %s:*)' -- a grant that matches
+        # nothing, leaving the command refused exactly as if it had none.
         cmd_allowed_tools=$(
           { grep -o '!{[^}]*}' "$cmd_file" || true; } |
             sed -e 's/^!{//' -e 's/}$//' -e 's/[[:space:]]*$//' |
             awk 'NF' | sort -u |
-            sed -e 's/^/Bash(/' -e 's/$/:*)/' |
-            paste -sd ',' - | sed 's/,/, /g'
+            awk '{ printf "%s%s", (NR > 1 ? ", " : ""), "Bash(" $0 ":*)" }'
         )
+
+        # Quoted like the description above, not written bare. A command
+        # containing ': ' (or leading '[', '{', '&', '*') is legal shell but
+        # not a legal YAML plain scalar, and would make the whole frontmatter
+        # block fail to parse rather than just widening the grant.
+        escaped_cmd_allowed_tools=$(printf '%s' "$cmd_allowed_tools" | escape_yaml_double_quoted)
 
         # Convert placeholders
         # {{args}} -> $ARGUMENTS
@@ -635,7 +646,7 @@ EOF
           echo "---"
           echo "description: \"$escaped_cmd_desc\""
           if [ -n "$cmd_allowed_tools" ]; then
-            echo "allowed-tools: $cmd_allowed_tools"
+            echo "allowed-tools: \"$escaped_cmd_allowed_tools\""
           fi
           echo "---"
           printf '%s\n' "$cmd_prompt"

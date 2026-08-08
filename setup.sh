@@ -613,8 +613,15 @@ EOF
 
         # Claude only runs a !-prefixed command if the command file also grants
         # it in 'allowed-tools'; without that the line is refused at runtime.
-        # Derive one Bash(...) entry per distinct !{...} in the source, so the
+        # Derive one Bash(...) entry per distinct !{...} in the prompt, so the
         # grant stays as narrow as the command actually needs.
+        #
+        # Read from $cmd_prompt, not the file: only the prompt block becomes the
+        # command, so only it should widen the grant. Scanning the whole TOML let
+        # an !{...} written in a description or a comment mint a real permission
+        # for a line that never runs. It also ties the grant to the exact text the
+        # conversion below rewrites, so the two can no longer disagree.
+        #
         # '|| true' because grep exits 1 when a command contains no injection at
         # all. Under 'pipefail' that becomes the pipeline's status, and this is a
         # plain assignment, so 'set -e' would abort the run here -- half way
@@ -627,7 +634,7 @@ EOF
         # 'Bash(git log --pretty=format:%h, %s:*)' -- a grant that matches
         # nothing, leaving the command refused exactly as if it had none.
         cmd_allowed_tools=$(
-          { grep -o '!{[^}]*}' "$cmd_file" || true; } |
+          { printf '%s\n' "$cmd_prompt" | grep -o '!{[^}]*}' || true; } |
             sed -e 's/^!{//' -e 's/}$//' -e 's/[[:space:]]*$//' |
             awk 'NF' | sort -u |
             awk '{ printf "%s%s", (NR > 1 ? ", " : ""), "Bash(" $0 ":*)" }'

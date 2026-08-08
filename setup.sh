@@ -149,8 +149,14 @@ escape_yaml_double_quoted() {
 # which produced syntactically invalid agent.json until this existed. Values
 # come from extract_frontmatter_value, which emits exactly one line, so only
 # backslash, quote and tab need handling -- there is no newline to encode.
+#
+# The tab rule embeds a literal tab via $'...' rather than writing '\t' in the
+# expression: BSD/macOS sed does not read '\t' in a BRE as a tab, it matches the
+# letter 't'. Spelled the portable way that failure is impossible; spelled the
+# GNU way it silently rewrote every 't' in a name or description as '\t', which
+# is still valid JSON and so never surfaced as an error.
 escape_json_string() {
-  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g'
+  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e $'s/\t/\\\\t/g'
 }
 
 # Read one line of input into the named variable, tolerating a stdin that
@@ -605,8 +611,13 @@ EOF
         # it in 'allowed-tools'; without that the line is refused at runtime.
         # Derive one Bash(...) entry per distinct !{...} in the source, so the
         # grant stays as narrow as the command actually needs.
+        # '|| true' because grep exits 1 when a command contains no injection at
+        # all. Under 'pipefail' that becomes the pipeline's status, and this is a
+        # plain assignment, so 'set -e' would abort the run here -- half way
+        # through section 2, with skills and agents already installed and
+        # Antigravity, Codex and OpenCode never reached.
         cmd_allowed_tools=$(
-          grep -o '!{[^}]*}' "$cmd_file" |
+          { grep -o '!{[^}]*}' "$cmd_file" || true; } |
             sed -e 's/^!{//' -e 's/}$//' -e 's/[[:space:]]*$//' |
             awk 'NF' | sort -u |
             sed -e 's/^/Bash(/' -e 's/$/:*)/' |

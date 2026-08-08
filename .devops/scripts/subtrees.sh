@@ -39,6 +39,17 @@ for arg in "$@"; do
   -n | --dry-run) DRY_RUN=1 ;;
   --no-prune) PRUNE=0 ;;
   --no-gc) RUN_GC=0 ;;
+  # Anything else is a remote name -- but a remote name never starts with '-',
+  # so a dash-prefixed argument is a mistyped flag rather than a selector.
+  # Left to the catch-all, 'subtrees.sh --dryrun' became a request for a remote
+  # that does not exist, which selected nothing, did nothing, and still printed
+  # "Complete!" and exited 0. A typo that silently skips the whole run must not
+  # look like success.
+  -*)
+    echo "Error: unknown option '$arg'." >&2
+    echo "       Valid options: -n/--dry-run, --no-prune, --no-gc" >&2
+    exit 1
+    ;;
   *) REQUESTED_REMOTES+=("$arg") ;;
   esac
 done
@@ -82,6 +93,43 @@ fi
 if [ ! -f "$CONFIG_FILE" ]; then
   echo "Error: Configuration file '$CONFIG_FILE' not found."
   exit 1
+fi
+
+# A named remote that is not in the config selects nothing. Since pruning became
+# scoped to the selected entries, that no longer merely skips the vendoring --
+# it skips the cleanup too, so a misspelled name did the whole run's worth of
+# nothing and still reported success. Checked here, before any network work.
+# IFS is set per-read because the global IFS excludes the space.
+if [ "${#REQUESTED_REMOTES[@]}" -gt 0 ]; then
+  KNOWN_REMOTES=()
+  while IFS=$' \t' read -r cfg_remote _ _ cfg_prefix _ <&5; do
+    case "$cfg_remote" in '' | \#*) continue ;; esac
+    [ -n "$cfg_prefix" ] || continue
+    KNOWN_REMOTES+=("$cfg_remote")
+  done 5<"$CONFIG_FILE"
+
+  UNKNOWN_REMOTES=()
+  for requested in "${REQUESTED_REMOTES[@]}"; do
+    requested_found=0
+    for cfg_remote in "${KNOWN_REMOTES[@]:-}"; do
+      if [ "$cfg_remote" = "$requested" ]; then
+        requested_found=1
+        break
+      fi
+    done
+    if [ "$requested_found" -eq 0 ]; then
+      UNKNOWN_REMOTES+=("$requested")
+    fi
+  done
+
+  if [ "${#UNKNOWN_REMOTES[@]}" -gt 0 ]; then
+    # "${array[*]}" joins on the first character of IFS, a newline here, which
+    # would break each name onto its own line mid-sentence. Same trap run_git
+    # hit; space-joined in a subshell so the global IFS is left alone.
+    echo "Error: no such remote in $CONFIG_FILE: $(IFS=' ' && printf '%s' "${UNKNOWN_REMOTES[*]}")" >&2
+    echo "       Configured remotes: $(IFS=' ' && printf '%s' "${KNOWN_REMOTES[*]:-(none)}")" >&2
+    exit 1
+  fi
 fi
 
 # Helper to run git (respects dry-run)

@@ -10,9 +10,18 @@
 #   subtrees.sh -n              # dry-run all
 #   subtrees.sh -n remoteA      # dry-run selected
 #   subtrees.sh --no-prune      # keep the split branches and remotes afterwards
+#   subtrees.sh --no-gc         # prune the scratch refs but skip 'git gc'
 #
 # After processing, the script removes the scratch refs it created (__split_*
 # branches and config-named remotes) and runs gc. 'origin' is never touched.
+# When remotes are named on the command line, only those entries' scratch refs
+# are pruned.
+#
+# NOTE ON GC: the reclaim step is 'git gc --prune=now', which discards every
+# unreachable object in the repository -- not just the upstream histories this
+# script fetched. Dropped stashes and commits from an aborted rebase go with
+# them. That is deliberate: the vendored fetches can add >100 MB per run and a
+# grace period would leave it on disk. Pass --no-gc to keep the objects.
 set -euo pipefail
 IFS=$'\n\t'
 
@@ -20,14 +29,16 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 CONFIG_FILE="$SCRIPT_DIR/subtrees.cfg"
 
-# Parse arguments (dry-run + prune toggle + selective remotes)
+# Parse arguments (dry-run + prune/gc toggles + selective remotes)
 DRY_RUN=0
 PRUNE=1
+RUN_GC=1
 REQUESTED_REMOTES=()
 for arg in "$@"; do
   case "$arg" in
   -n | --dry-run) DRY_RUN=1 ;;
   --no-prune) PRUNE=0 ;;
+  --no-gc) RUN_GC=0 ;;
   *) REQUESTED_REMOTES+=("$arg") ;;
   esac
 done
@@ -40,6 +51,22 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
   echo "Error: Not inside a git repository."
   exit 1
 }
+
+# 'git subtree' ships in contrib and is packaged separately on several distros,
+# so check for it up front rather than failing partway through the config with
+# entries already fetched. A missing subcommand exits 1 with "is not a git
+# command"; a present one exits 129 after printing its usage, so match on the
+# usage text rather than the status. Captured into a variable rather than piped
+# into grep, because 'pipefail' would surface that 129 as a pipeline failure.
+SUBTREE_HELP="$(git subtree -h 2>&1 || true)"
+case "$SUBTREE_HELP" in
+*"usage: git subtree"*) ;;
+*)
+  echo "Error: 'git subtree' is not available in this git installation." >&2
+  echo "       Debian/Ubuntu: apt install git-subtree | macOS: it ships with git" >&2
+  exit 1
+  ;;
+esac
 
 # Require clean working tree unless dry-run
 if [ "$DRY_RUN" -eq 0 ]; then
@@ -60,7 +87,11 @@ fi
 # Helper to run git (respects dry-run)
 run_git() {
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "DRY-RUN: git $*"
+    # "$*" joins on the first character of IFS, which is a newline here, so it
+    # printed every argument on its own line. Space-join explicitly.
+    printf 'DRY-RUN: git'
+    printf ' %s' "$@"
+    printf '\n'
   else
     git "$@"
   fi
@@ -71,28 +102,114 @@ run_git() {
 # summary at the end, where a non-empty list forces a non-zero exit.
 FAILED_ENTRIES=()
 
-# Resolve the tree-ish used to inspect a remote's contents.
-# The main loop only fetches for real outside dry-run, so in dry-run the
-# remote-tracking ref does not exist and every src= path would look missing.
-# Fetching by URL into FETCH_HEAD reads the real remote in both modes without
-# adding a remote or touching the working tree.
-resolve_remote_treeish() {
-  local remote_name="$1" repo_url="$2" branch_name="$3"
+# Sanitize one path or remote name into a git ref component.
+#
+# Uses printf, not echo: echo's trailing newline is not in the -c set, so tr
+# translated it too and every generated branch name picked up a stray '_'.
+# The complement set already maps '/', so no second tr is needed.
+sanitize_ref_component() {
+  printf '%s' "$1" | tr -c '[:alnum:]_-' '_'
+}
+
+# Report the object type at <subdir> of a remote's <branch>, as one of
+# 'tree', 'blob', 'none' (path absent) or 'unreachable' (remote unreadable).
+#
+# Outside dry-run the main loop has already fetched, so the remote-tracking ref
+# answers directly. In dry-run nothing has been fetched, and reading the real
+# remote must not disturb this repository:
+#
+#   - a plain fetch pulls entire upstream histories, >100 MB per run
+#   - 'fetch --depth 1' into this repo marks it SHALLOW, and the only thing
+#     that undid that was the gc at the very end -- which --no-prune, --no-gc,
+#     any mid-loop 'exit 1' and Ctrl-C all skip, leaving a shallow repo behind
+#   - --filter=blob:none registers the URL as a promisor remote and turns this
+#     into a partial clone, after which real subtree operations fail outright
+#
+# So the dry-run probe fetches into a throwaway bare repo instead. Nothing
+# enters this repository's object store, which is what makes dry-run genuinely
+# read-only.
+remote_subdir_object_type() {
+  local remote_name="$1" repo_url="$2" branch_name="$3" subdir="$4"
+  local probe_dir object_type
 
   if [ "$DRY_RUN" -eq 0 ]; then
-    printf '%s/%s' "$remote_name" "$branch_name"
+    git cat-file -t "$remote_name/$branch_name:$subdir" 2>/dev/null || printf 'none'
     return 0
   fi
 
-  # Validation only reads the tree object at SOURCE_SUBDIR, so a shallow fetch
-  # is enough; a full fetch pulls entire upstream histories and can add >100 MB
-  # to .git per run.
-  #
-  # Deliberately NOT --filter=blob:none: a filtered fetch registers the URL as a
-  # promisor remote and turns this into a partial clone, after which git tries
-  # to lazily fetch missing blobs and real subtree operations fail outright.
-  git fetch --quiet --depth 1 "$repo_url" "$branch_name" >/dev/null 2>&1 || return 1
-  printf 'FETCH_HEAD'
+  probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/subtree_probe_XXXXXX")"
+  if ! git init --bare --quiet "$probe_dir" >/dev/null 2>&1 ||
+    ! git --git-dir="$probe_dir" fetch --quiet --depth 1 "$repo_url" "$branch_name" >/dev/null 2>&1; then
+    rm -rf "$probe_dir"
+    printf 'unreachable'
+    return 0
+  fi
+
+  object_type="$(git --git-dir="$probe_dir" cat-file -t "FETCH_HEAD:$subdir" 2>/dev/null || printf 'none')"
+  rm -rf "$probe_dir"
+  printf '%s' "$object_type"
+}
+
+# Reject config paths that would escape the repository or be read as options.
+#
+# src= was already checked; local_prefix reaches 'git subtree add --prefix=' and
+# is just as capable of writing outside the tree, and a leading '-' in any field
+# is an option-injection into the git commands built from it.
+validate_entry_paths() {
+  local remote_name="$1" repo_url="$2" branch_name="$3" local_prefix="$4" source_subdir="$5"
+  local label value
+
+  for label in "repo_url:$repo_url" "ref:$branch_name" "prefix:$local_prefix"; do
+    value="${label#*:}"
+    case "$value" in
+    -*)
+      echo "Error [$remote_name]: ${label%%:*} cannot start with '-': $value" >&2
+      return 1
+      ;;
+    esac
+  done
+
+  for label in "prefix:$local_prefix" "src:$source_subdir"; do
+    value="${label#*:}"
+    [ -n "$value" ] || continue
+    case "$value" in
+    *..*)
+      echo "Error [$remote_name]: ${label%%:*} may not contain '..': $value" >&2
+      return 1
+      ;;
+    /*)
+      echo "Error [$remote_name]: ${label%%:*} must be a relative path: $value" >&2
+      return 1
+      ;;
+    esac
+  done
+}
+
+# True when an entry should be processed: either no remotes were named on the
+# command line, or this one was among them.
+entry_in_scope() {
+  local candidate="$1" requested
+
+  [ "${#REQUESTED_REMOTES[@]}" -gt 0 ] || return 0
+
+  for requested in "${REQUESTED_REMOTES[@]}"; do
+    [ "$requested" = "$candidate" ] && return 0
+  done
+
+  return 1
+}
+
+# True when a __split_* branch belongs to one of the in-scope entries.
+branch_is_in_scope() {
+  local branch="$1" prefix
+  shift
+
+  for prefix in "$@"; do
+    [ -n "$prefix" ] || continue
+    case "$branch" in "$prefix"*) return 0 ;; esac
+  done
+
+  return 1
 }
 
 # Remove the scratch refs this script creates.
@@ -107,48 +224,80 @@ resolve_remote_treeish() {
 # remotes named in the config. 'origin' and any hand-added remote are never
 # removed.
 prune_scratch_refs() {
-  local pruned=0 branch remote configured_remotes=()
+  local pruned=0 branch remote entry_remote entry_prefix
+  local in_scope_remotes=() branch_prefixes=()
 
-  mapfile -t configured_remotes < <(awk '!/^[[:space:]]*#/ && NF >= 4 {print $1}' "$CONFIG_FILE")
+  # Collect the entries this run is responsible for. A selective run
+  # ('subtrees.sh remoteA') used to prune every remote in the config and every
+  # __split_* branch in the repository, including ones belonging to entries it
+  # was explicitly told not to touch.
+  # IFS is set per-read: the global IFS excludes the space, so without this the
+  # whole line lands in entry_remote and nothing is ever recognised as in scope.
+  while IFS=$' \t' read -r entry_remote _ _ entry_prefix _ <&4; do
+    case "$entry_remote" in '' | \#*) continue ;; esac
+    [ -n "$entry_prefix" ] || continue
+    entry_in_scope "$entry_remote" || continue
+    in_scope_remotes+=("$entry_remote")
+    # Match on the remote's prefix rather than the full generated name, so
+    # branches left by older versions of this script (which appended a stray
+    # '_' to each component) are still recognised as ours.
+    branch_prefixes+=("__split_$(sanitize_ref_component "$entry_remote")_")
+  done 4<"$CONFIG_FILE"
 
   while IFS= read -r branch; do
     [ -n "$branch" ] || continue
+    branch_is_in_scope "$branch" "${branch_prefixes[@]:-}" || continue
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "DRY-RUN: git branch -D $branch"
+      pruned=$((pruned + 1))
+    elif git branch -D "$branch" >/dev/null 2>&1; then
+      echo "  removed split branch: $branch"
+      pruned=$((pruned + 1))
     else
-      git branch -D "$branch" >/dev/null 2>&1 && echo "  removed split branch: $branch"
+      echo "  Warning: could not remove split branch: $branch" >&2
     fi
-    pruned=$((pruned + 1))
   done < <(git for-each-ref --format='%(refname:short)' 'refs/heads/__split_*')
 
-  for remote in "${configured_remotes[@]:-}"; do
+  for remote in "${in_scope_remotes[@]:-}"; do
     [ -n "$remote" ] && [ "$remote" != "origin" ] || continue
     git remote get-url "$remote" >/dev/null 2>&1 || continue
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "DRY-RUN: git remote remove $remote"
+      pruned=$((pruned + 1))
+    elif git remote remove "$remote"; then
+      echo "  removed remote: $remote"
+      pruned=$((pruned + 1))
     else
-      git remote remove "$remote" && echo "  removed remote: $remote"
+      echo "  Warning: could not remove remote: $remote" >&2
     fi
-    pruned=$((pruned + 1))
   done
 
   [ "$pruned" -eq 0 ] && echo "  No scratch refs to prune."
 
   # Dropping those refs only makes the fetched objects unreachable; gc is what
-  # actually reclaims the disk they were holding. Dry-run has nothing to unlink
-  # but still leaves objects behind from its validation fetches, so it collects
-  # too -- gc rewrites no refs and changes no content, so this keeps the
-  # "no changes" promise while stopping .git from growing on every preview.
-  if [ "$pruned" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+  # actually reclaims the disk they were holding. Dry-run fetches into a
+  # throwaway repo and so leaves nothing behind to collect.
+  if [ "$DRY_RUN" -eq 1 ] || [ "$pruned" -eq 0 ]; then
     return 0
   fi
 
-  echo "  Reclaiming unreachable objects (git gc)..."
+  if [ "$RUN_GC" -eq 0 ]; then
+    echo "  Skipping gc (--no-gc); unreachable objects stay on disk until the next gc."
+    return 0
+  fi
+
+  # --prune=now discards every unreachable object in the repository, including
+  # ones this script never created. See the note at the top of the file.
+  echo "  Reclaiming unreachable objects (git gc --prune=now)..."
   git gc --prune=now --quiet || echo "  Warning: git gc failed; disk will be reclaimed on the next gc."
 }
 
-# Process each line
-while read -r line; do
+# Process each line.
+#
+# Read on fd 3, not stdin: the body runs git fetch, git subtree and git
+# worktree, and with the config file on stdin any of them consuming input would
+# silently swallow the remaining entries.
+while read -r line <&3; do
   # Skip empty or comment lines
   if [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]]; then
     continue
@@ -168,18 +317,7 @@ while read -r line; do
   flags=("${parts[@]:4}")
 
   # Selective processing
-  if [ "${#REQUESTED_REMOTES[@]}" -gt 0 ]; then
-    found=0
-    for r in "${REQUESTED_REMOTES[@]}"; do
-      if [ "$r" = "$remote_name" ]; then
-        found=1
-        break
-      fi
-    done
-    if [ $found -eq 0 ]; then
-      continue
-    fi
-  fi
+  entry_in_scope "$remote_name" || continue
 
   # Flag handling (extended: src=<subdir> to vendor only that subdirectory)
   SKIP_UPDATE=0
@@ -191,24 +329,10 @@ while read -r line; do
     esac
   done
 
-  # Validate SOURCE_SUBDIR if specified
-  if [ -n "$SOURCE_SUBDIR" ]; then
-    # Reject path traversal attempts
-    if [[ "$SOURCE_SUBDIR" == *..* ]]; then
-      echo "Error: SOURCE_SUBDIR contains '..' which is not allowed: $SOURCE_SUBDIR"
-      exit 1
-    fi
-    # Reject leading dash (could be interpreted as flag)
-    if [[ "$SOURCE_SUBDIR" == -* ]]; then
-      echo "Error: SOURCE_SUBDIR cannot start with '-': $SOURCE_SUBDIR"
-      exit 1
-    fi
-    # Reject absolute paths
-    if [[ "$SOURCE_SUBDIR" == /* ]]; then
-      echo "Error: SOURCE_SUBDIR must be a relative path: $SOURCE_SUBDIR"
-      exit 1
-    fi
-  fi
+  # Reject paths that escape the repo or read as options. A dangerous config is
+  # a hard stop rather than a collected failure: the run should not continue
+  # vendoring on the strength of a file that has an entry like this in it.
+  validate_entry_paths "$remote_name" "$repo_url" "$branch_name" "$local_prefix" "$SOURCE_SUBDIR" || exit 1
 
   echo ""
   echo "--- Processing: $local_prefix (remote: $remote_name, ref: $branch_name) ---"
@@ -260,13 +384,13 @@ while read -r line; do
     # Pre-validate the subdirectory exists and is a tree object.
     # A src= path that has vanished upstream (renamed or removed) is a config
     # error, not a transient condition: report it loudly and fail the run.
-    if ! treeish="$(resolve_remote_treeish "$remote_name" "$repo_url" "$branch_name")"; then
+    object_type=$(remote_subdir_object_type "$remote_name" "$repo_url" "$branch_name" "$SOURCE_SUBDIR")
+    if [ "$object_type" = "unreachable" ]; then
       echo "ERROR [$remote_name]: could not fetch '$branch_name' from '$repo_url' to validate src='$SOURCE_SUBDIR'." >&2
       FAILED_ENTRIES+=("$remote_name: fetch failed while validating src='$SOURCE_SUBDIR'")
       continue
     fi
 
-    object_type=$(git cat-file -t "$treeish:$SOURCE_SUBDIR" 2>/dev/null || echo "none")
     if [ "$object_type" != "tree" ]; then
       if [ "$object_type" == "blob" ]; then
         echo "ERROR [$remote_name]: src='$SOURCE_SUBDIR' is a file in $remote_name/$branch_name, but subtree split requires a directory." >&2
@@ -279,11 +403,14 @@ while read -r line; do
       continue
     fi
     # Sanitize branch name by replacing invalid characters with underscores
-    sanitized_remote=$(echo "$remote_name" | tr -c '[:alnum:]_-' '_')
-    sanitized_prefix=$(echo "$local_prefix" | tr -c '[:alnum:]_-' '_' | tr '/' '_')
+    sanitized_remote=$(sanitize_ref_component "$remote_name")
+    sanitized_prefix=$(sanitize_ref_component "$local_prefix")
     split_branch="__split_${sanitized_remote}_${sanitized_prefix}"
+    tmp_wt_template="${TMPDIR:-/tmp}/subtree_${sanitized_remote}_${sanitized_prefix}_XXXXXX"
     if [ "$DRY_RUN" -eq 1 ]; then
-      echo "DRY-RUN: tmp_wt=\$(mktemp -d "${TMPDIR:-/tmp}/subtree_${sanitized_remote}_${sanitized_prefix}_XXXXXX")"
+      # The inner quotes here used to close the outer string, leaving the path
+      # unquoted and only working because IFS excludes spaces.
+      echo "DRY-RUN: tmp_wt=\$(mktemp -d \"$tmp_wt_template\")"
       echo "DRY-RUN: git worktree add --detach \"\$tmp_wt\" \"$remote_name/$branch_name\""
       if git show-ref --verify --quiet "refs/heads/$split_branch"; then
         echo "DRY-RUN: git branch -D \"$split_branch\"  # delete existing split branch"
@@ -294,7 +421,7 @@ while read -r line; do
       echo "DRY-RUN: git worktree remove --force \"\$tmp_wt\""
       echo "DRY-RUN: git worktree prune"
     else
-      tmp_wt="$(mktemp -d "${TMPDIR:-/tmp}/subtree_${sanitized_remote}_${sanitized_prefix}_XXXXXX")"
+      tmp_wt="$(mktemp -d "$tmp_wt_template")"
       cleanup() {
         if [ -d "$tmp_wt" ]; then
           git worktree remove --force "$tmp_wt" 2>/dev/null || rm -rf "$tmp_wt" || true
@@ -369,7 +496,7 @@ while read -r line; do
     fi
   fi
 
-done <"$CONFIG_FILE"
+done 3<"$CONFIG_FILE"
 
 if [ "$PRUNE" -eq 1 ]; then
   echo ""

@@ -9,6 +9,10 @@
 #   subtrees.sh remoteA remoteB  # process only specified remotes
 #   subtrees.sh -n              # dry-run all
 #   subtrees.sh -n remoteA      # dry-run selected
+#   subtrees.sh --no-prune      # keep the split branches and remotes afterwards
+#
+# After processing, the script removes the scratch refs it created (__split_*
+# branches and config-named remotes) and runs gc. 'origin' is never touched.
 set -euo pipefail
 IFS=$'\n\t'
 
@@ -16,12 +20,14 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 CONFIG_FILE="$SCRIPT_DIR/subtrees.cfg"
 
-# Parse arguments (dry-run + selective remotes)
+# Parse arguments (dry-run + prune toggle + selective remotes)
 DRY_RUN=0
+PRUNE=1
 REQUESTED_REMOTES=()
 for arg in "$@"; do
   case "$arg" in
   -n | --dry-run) DRY_RUN=1 ;;
+  --no-prune) PRUNE=0 ;;
   *) REQUESTED_REMOTES+=("$arg") ;;
   esac
 done
@@ -58,6 +64,87 @@ run_git() {
   else
     git "$@"
   fi
+}
+
+# Entries that failed validation. Collected rather than aborted on, so one bad
+# config line cannot block the remaining entries from updating. Reported as a
+# summary at the end, where a non-empty list forces a non-zero exit.
+FAILED_ENTRIES=()
+
+# Resolve the tree-ish used to inspect a remote's contents.
+# The main loop only fetches for real outside dry-run, so in dry-run the
+# remote-tracking ref does not exist and every src= path would look missing.
+# Fetching by URL into FETCH_HEAD reads the real remote in both modes without
+# adding a remote or touching the working tree.
+resolve_remote_treeish() {
+  local remote_name="$1" repo_url="$2" branch_name="$3"
+
+  if [ "$DRY_RUN" -eq 0 ]; then
+    printf '%s/%s' "$remote_name" "$branch_name"
+    return 0
+  fi
+
+  # Validation only reads the tree object at SOURCE_SUBDIR, so a shallow fetch
+  # is enough; a full fetch pulls entire upstream histories and can add >100 MB
+  # to .git per run.
+  #
+  # Deliberately NOT --filter=blob:none: a filtered fetch registers the URL as a
+  # promisor remote and turns this into a partial clone, after which git tries
+  # to lazily fetch missing blobs and real subtree operations fail outright.
+  git fetch --quiet --depth 1 "$repo_url" "$branch_name" >/dev/null 2>&1 || return 1
+  printf 'FETCH_HEAD'
+}
+
+# Remove the scratch refs this script creates.
+#
+# Each entry adds a remote and, for src= entries, a __split_* branch. Neither is
+# needed once the subtree merge lands: the vendored content lives in this repo's
+# own squash commits, and a later run re-adds and re-fetches whatever it needs.
+# Left alone they accumulate, and the fetched upstream histories they anchor can
+# grow .git to a hundred times the size of the working tree.
+#
+# Only refs this script is responsible for are touched: __split_* branches, and
+# remotes named in the config. 'origin' and any hand-added remote are never
+# removed.
+prune_scratch_refs() {
+  local pruned=0 branch remote configured_remotes=()
+
+  mapfile -t configured_remotes < <(awk '!/^[[:space:]]*#/ && NF >= 4 {print $1}' "$CONFIG_FILE")
+
+  while IFS= read -r branch; do
+    [ -n "$branch" ] || continue
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY-RUN: git branch -D $branch"
+    else
+      git branch -D "$branch" >/dev/null 2>&1 && echo "  removed split branch: $branch"
+    fi
+    pruned=$((pruned + 1))
+  done < <(git for-each-ref --format='%(refname:short)' 'refs/heads/__split_*')
+
+  for remote in "${configured_remotes[@]:-}"; do
+    [ -n "$remote" ] && [ "$remote" != "origin" ] || continue
+    git remote get-url "$remote" >/dev/null 2>&1 || continue
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY-RUN: git remote remove $remote"
+    else
+      git remote remove "$remote" && echo "  removed remote: $remote"
+    fi
+    pruned=$((pruned + 1))
+  done
+
+  [ "$pruned" -eq 0 ] && echo "  No scratch refs to prune."
+
+  # Dropping those refs only makes the fetched objects unreachable; gc is what
+  # actually reclaims the disk they were holding. Dry-run has nothing to unlink
+  # but still leaves objects behind from its validation fetches, so it collects
+  # too -- gc rewrites no refs and changes no content, so this keeps the
+  # "no changes" promise while stopping .git from growing on every preview.
+  if [ "$pruned" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+    return 0
+  fi
+
+  echo "  Reclaiming unreachable objects (git gc)..."
+  git gc --prune=now --quiet || echo "  Warning: git gc failed; disk will be reclaimed on the next gc."
 }
 
 # Process each line
@@ -126,9 +213,26 @@ while read -r line; do
   echo ""
   echo "--- Processing: $local_prefix (remote: $remote_name, ref: $branch_name) ---"
 
-  # Validate remote ref exists (network check)
-  if ! git ls-remote --exit-code "$repo_url" "$branch_name" &>/dev/null; then
-    echo "Error: Ref '$branch_name' not found at '$repo_url'. Skipping."
+  # Validate remote ref exists (network check).
+  # A missing ref is a config error, not a transient condition, so it is
+  # recorded and fails the run rather than being skipped silently.
+  # ls-remote --exit-code distinguishes the two causes the old message
+  # conflated: 2 means the repo was reachable but has no such ref, anything
+  # else (typically 128) means the repo itself could not be read.
+  # Captured via '||' rather than 'if ! ...' because inside an 'if !' branch
+  # $? is the status of the negation (always 0), not of ls-remote.
+  ls_remote_status=0
+  git ls-remote --exit-code "$repo_url" "$branch_name" &>/dev/null || ls_remote_status=$?
+  if [ "$ls_remote_status" -ne 0 ]; then
+    if [ "$ls_remote_status" -eq 2 ]; then
+      echo "ERROR [$remote_name]: ref '$branch_name' does not exist at '$repo_url'." >&2
+      echo "       The branch was likely renamed or deleted upstream. Update the ref in subtrees.cfg." >&2
+      FAILED_ENTRIES+=("$remote_name: ref '$branch_name' not found upstream (renamed or deleted?)")
+    else
+      echo "ERROR [$remote_name]: could not read '$repo_url' (git ls-remote exit $ls_remote_status)." >&2
+      echo "       Check the URL, your network, and your credentials for private repos." >&2
+      FAILED_ENTRIES+=("$remote_name: repository unreachable at '$repo_url'")
+    fi
     continue
   fi
 
@@ -153,13 +257,24 @@ while read -r line; do
   if [ -n "$SOURCE_SUBDIR" ]; then
     echo "Preparing split (temporary worktree) of subdirectory '$SOURCE_SUBDIR' from $remote_name/$branch_name..."
     run_git fetch "$remote_name" "$branch_name"
-    # Pre-validate the subdirectory exists and is a tree object
-    object_type=$(git cat-file -t "$remote_name/$branch_name:$SOURCE_SUBDIR" 2>/dev/null || echo "none")
+    # Pre-validate the subdirectory exists and is a tree object.
+    # A src= path that has vanished upstream (renamed or removed) is a config
+    # error, not a transient condition: report it loudly and fail the run.
+    if ! treeish="$(resolve_remote_treeish "$remote_name" "$repo_url" "$branch_name")"; then
+      echo "ERROR [$remote_name]: could not fetch '$branch_name' from '$repo_url' to validate src='$SOURCE_SUBDIR'." >&2
+      FAILED_ENTRIES+=("$remote_name: fetch failed while validating src='$SOURCE_SUBDIR'")
+      continue
+    fi
+
+    object_type=$(git cat-file -t "$treeish:$SOURCE_SUBDIR" 2>/dev/null || echo "none")
     if [ "$object_type" != "tree" ]; then
       if [ "$object_type" == "blob" ]; then
-        echo "Error: '$SOURCE_SUBDIR' in $remote_name/$branch_name is a file, but a directory (tree) is required for subtree split."
+        echo "ERROR [$remote_name]: src='$SOURCE_SUBDIR' is a file in $remote_name/$branch_name, but subtree split requires a directory." >&2
+        FAILED_ENTRIES+=("$remote_name: src='$SOURCE_SUBDIR' is a file, not a directory")
       else
-        echo "Error: subdirectory '$SOURCE_SUBDIR' not found in $remote_name/$branch_name. Skipping."
+        echo "ERROR [$remote_name]: src='$SOURCE_SUBDIR' does not exist in $remote_name/$branch_name." >&2
+        echo "       The path was likely renamed or removed upstream. Update '$local_prefix' in subtrees.cfg." >&2
+        FAILED_ENTRIES+=("$remote_name: src='$SOURCE_SUBDIR' not found upstream (renamed or removed?)")
       fi
       continue
     fi
@@ -256,7 +371,27 @@ while read -r line; do
 
 done <"$CONFIG_FILE"
 
+if [ "$PRUNE" -eq 1 ]; then
+  echo ""
+  echo "--- Pruning scratch refs created by this script ---"
+  prune_scratch_refs
+fi
+
 echo ""
+if [ "${#FAILED_ENTRIES[@]}" -gt 0 ]; then
+  echo "=====================================================================" >&2
+  echo "FAILED: ${#FAILED_ENTRIES[@]} entr$([ "${#FAILED_ENTRIES[@]}" -eq 1 ] && echo y || echo ies) could not be processed:" >&2
+  for failure in "${FAILED_ENTRIES[@]}"; do
+    echo "  - $failure" >&2
+  done
+  echo "=====================================================================" >&2
+  echo "Fix the offending entries in $CONFIG_FILE and re-run." >&2
+  if [ "$DRY_RUN" -eq 0 ]; then
+    echo "Any other entries in this run were processed normally." >&2
+  fi
+  exit 1
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY-RUN complete. No changes made."
 else

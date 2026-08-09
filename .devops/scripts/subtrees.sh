@@ -329,14 +329,21 @@ entry_in_scope() {
   return 1
 }
 
-# True when a __split_* branch belongs to one of the in-scope entries.
+# True when a __split_* branch is one that an in-scope entry could have created.
+#
+# Matched in full against the generated names, not by '__split_<remote>_' as a
+# prefix. That prefix also matches a branch belonging to a different remote
+# whose sanitized name starts with this one plus '_' -- 'foo' against 'foo.bar',
+# which sanitizes to 'foo_bar' -- so 'subtrees.sh foo' would delete a branch the
+# run was explicitly told to leave alone. That is the same over-prune the
+# scoping exists to prevent, just narrowed to a name collision.
 branch_is_in_scope() {
-  local branch="$1" prefix
+  local branch="$1" candidate
   shift
 
-  for prefix in "$@"; do
-    [ -n "$prefix" ] || continue
-    case "$branch" in "$prefix"*) return 0 ;; esac
+  for candidate in "$@"; do
+    [ -n "$candidate" ] || continue
+    [ "$branch" = "$candidate" ] && return 0
   done
 
   return 1
@@ -354,8 +361,8 @@ branch_is_in_scope() {
 # remotes named in the config. 'origin' and any hand-added remote are never
 # removed.
 prune_scratch_refs() {
-  local pruned=0 branch remote entry_remote entry_prefix
-  local in_scope_remotes=() branch_prefixes=()
+  local pruned=0 branch remote entry_remote entry_prefix san_remote san_prefix
+  local in_scope_remotes=() in_scope_branches=()
 
   # Collect the entries this run is responsible for. A selective run
   # ('subtrees.sh remoteA') used to prune every remote in the config and every
@@ -368,10 +375,15 @@ prune_scratch_refs() {
     [ -n "$entry_prefix" ] || continue
     entry_in_scope "$entry_remote" || continue
     in_scope_remotes+=("$entry_remote")
-    # Match on the remote's prefix rather than the full generated name, so
-    # branches left by older versions of this script (which appended a stray
-    # '_' to each component) are still recognised as ours.
-    branch_prefixes+=("__split_$(sanitize_ref_component "$entry_remote")_")
+    # Both names this entry can have left behind. The second is what older
+    # versions of this script generated: they sanitized with 'echo', whose
+    # trailing newline is outside the tr set and so became a stray '_' on the
+    # end of each component. Listing it explicitly keeps those branches
+    # collectable without widening the match to a prefix.
+    san_remote="$(sanitize_ref_component "$entry_remote")"
+    san_prefix="$(sanitize_ref_component "$entry_prefix")"
+    in_scope_branches+=("__split_${san_remote}_${san_prefix}")
+    in_scope_branches+=("__split_${san_remote}__${san_prefix}_")
   done 4<"$CONFIG_FILE"
 
   while IFS= read -r branch; do
@@ -383,7 +395,7 @@ prune_scratch_refs() {
     # so the gc below cannot reclaim it. Filtering them unconditionally traded
     # the over-prune this function was fixing for a permanent leak.
     if [ "${#REQUESTED_REMOTES[@]}" -gt 0 ]; then
-      branch_is_in_scope "$branch" "${branch_prefixes[@]:-}" || continue
+      branch_is_in_scope "$branch" "${in_scope_branches[@]:-}" || continue
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "DRY-RUN: git branch -D $branch"

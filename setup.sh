@@ -769,6 +769,10 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
 
         escaped_agent_name=$(printf '%s' "$agent_name" | escape_json_string)
         escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_json_string)
+        # Escaped despite coming from a filename rather than frontmatter: an
+        # agent file whose name contains a quote or backslash would otherwise
+        # emit invalid JSON. Escaping also keeps the value pointing at the real
+        # file, since it decodes back to the name the link below is given.
         escaped_agent_instructions=$(printf '%s' "$agent_basename.md" | escape_json_string)
 
         # Generate agent.json

@@ -3,14 +3,16 @@
 # FORMAT (per line in subtrees.cfg):
 #   remote_name repo_url ref local_prefix [flags...]
 # Supported flags:
-#   skip_update   -> Do not pull updates if directory already exists.
+#   skip_update    -> Do not pull updates if directory already exists.
+#   src=<subdir>   -> Vendor only that subdirectory of the upstream ref.
 # Usage:
-#   subtrees.sh                # process all entries
+#   subtrees.sh                  # process all entries
 #   subtrees.sh remoteA remoteB  # process only specified remotes
-#   subtrees.sh -n              # dry-run all
-#   subtrees.sh -n remoteA      # dry-run selected
-#   subtrees.sh --no-prune      # keep the split branches and remotes afterwards
-#   subtrees.sh --no-gc         # prune the scratch refs but skip 'git gc'
+#   subtrees.sh -n               # dry-run all
+#   subtrees.sh -n remoteA       # dry-run selected
+#   subtrees.sh --no-prune       # keep the split branches and remotes afterwards
+#   subtrees.sh --no-gc          # prune the scratch refs but skip 'git gc'
+#   subtrees.sh -h               # print this text
 #
 # After processing, the script removes the scratch refs it created (__split_*
 # branches and config-named remotes) and runs gc. 'origin' is never touched.
@@ -29,13 +31,24 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 CONFIG_FILE="$SCRIPT_DIR/subtrees.cfg"
 
-# Parse arguments (dry-run + prune/gc toggles + selective remotes)
+# Print the usage block from the header comment above, so there is one copy of
+# it to keep current. Everything from the FORMAT line to the last comment line
+# before 'set -e', with the leading '# ' stripped.
+usage() {
+  sed -n '3,/^set -euo/{/^set -euo/!s/^#[[:space:]]\{0,1\}//p;}' "${BASH_SOURCE[0]}"
+}
+
+# Parse arguments (help + dry-run + prune/gc toggles + selective remotes)
 DRY_RUN=0
 PRUNE=1
 RUN_GC=1
 REQUESTED_REMOTES=()
 for arg in "$@"; do
   case "$arg" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
   -n | --dry-run) DRY_RUN=1 ;;
   --no-prune) PRUNE=0 ;;
   --no-gc) RUN_GC=0 ;;
@@ -47,7 +60,7 @@ for arg in "$@"; do
   # look like success.
   -*)
     echo "Error: unknown option '$arg'." >&2
-    echo "       Valid options: -n/--dry-run, --no-prune, --no-gc" >&2
+    echo "       Valid options: -h/--help, -n/--dry-run, --no-prune, --no-gc" >&2
     exit 1
     ;;
   *) REQUESTED_REMOTES+=("$arg") ;;
@@ -632,7 +645,10 @@ while read -r line <&3; do
     echo "Fetching and pulling subtree updates..."
     if run_git fetch "$remote_name" "$branch_name"; then
       if run_git subtree pull --prefix="$local_prefix" "$effective_remote" "$effective_ref" --squash; then
-        echo "Subtree update successful."
+        # Only outside dry-run: run_git printed the command instead of running
+        # it, so nothing was updated and claiming success would be a lie the
+        # trailing "No changes made." then contradicts.
+        [ "$DRY_RUN" -eq 1 ] || echo "Subtree update successful."
       else
         echo "Error: Subtree pull failed for $local_prefix. Manual intervention required (the repo may be in a merge conflict state)."
         exit 1
@@ -648,7 +664,7 @@ while read -r line <&3; do
       run_git fetch "$remote_name" "$branch_name"
     fi
     if run_git subtree add --prefix="$local_prefix" "$effective_remote" "$effective_ref" --squash; then
-      echo "Subtree added successfully."
+      [ "$DRY_RUN" -eq 1 ] || echo "Subtree added successfully."
     else
       echo "Error adding subtree for $local_prefix. Exiting."
       exit 1

@@ -52,12 +52,9 @@ for arg in "$@"; do
   -n | --dry-run) DRY_RUN=1 ;;
   --no-prune) PRUNE=0 ;;
   --no-gc) RUN_GC=0 ;;
-  # Anything else is a remote name -- but a remote name never starts with '-',
-  # so a dash-prefixed argument is a mistyped flag rather than a selector.
-  # Left to the catch-all, 'subtrees.sh --dryrun' became a request for a remote
-  # that does not exist, which selected nothing, did nothing, and still printed
-  # "Complete!" and exited 0. A typo that silently skips the whole run must not
-  # look like success.
+  # A remote name never starts with '-', so a dash-prefixed argument is a
+  # mistyped flag. Left to the catch-all below it would select no entries, do
+  # nothing, and still exit 0 -- a typo must not look like a successful run.
   -*)
     echo "Error: unknown option '$arg'." >&2
     echo "       Valid options: -h/--help, -n/--dry-run, --no-prune, --no-gc" >&2
@@ -77,11 +74,10 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
 }
 
 # 'git subtree' ships in contrib and is packaged separately on several distros,
-# so check for it up front rather than failing partway through the config with
-# entries already fetched. A missing subcommand exits 1 with "is not a git
-# command"; a present one exits 129 after printing its usage, so match on the
-# usage text rather than the status. Captured into a variable rather than piped
-# into grep, because 'pipefail' would surface that 129 as a pipeline failure.
+# so check up front rather than failing partway through with entries fetched.
+# A missing subcommand exits 1, a present one exits 129 after printing usage, so
+# match the usage text rather than the status. Captured into a variable, not
+# piped into grep, because 'pipefail' would surface that 129 as a failure.
 SUBTREE_HELP="$(git subtree -h 2>&1 || true)"
 case "$SUBTREE_HELP" in
 *"usage: git subtree"*) ;;
@@ -108,10 +104,9 @@ if [ ! -f "$CONFIG_FILE" ]; then
   exit 1
 fi
 
-# A named remote that is not in the config selects nothing. Since pruning became
-# scoped to the selected entries, that no longer merely skips the vendoring --
-# it skips the cleanup too, so a misspelled name did the whole run's worth of
-# nothing and still reported success. Checked here, before any network work.
+# A named remote that is not in the config selects nothing: no vendoring, and no
+# cleanup either since pruning is scoped to the selection. Caught here, before
+# any network work, so a misspelling cannot pass for a successful run.
 # IFS is set per-read because the global IFS excludes the space.
 if [ "${#REQUESTED_REMOTES[@]}" -gt 0 ]; then
   KNOWN_REMOTES=()
@@ -136,9 +131,8 @@ if [ "${#REQUESTED_REMOTES[@]}" -gt 0 ]; then
   done
 
   if [ "${#UNKNOWN_REMOTES[@]}" -gt 0 ]; then
-    # "${array[*]}" joins on the first character of IFS, a newline here, which
-    # would break each name onto its own line mid-sentence. Same trap run_git
-    # hit; space-joined in a subshell so the global IFS is left alone.
+    # "${array[*]}" joins on the first character of IFS, a newline here. Set in
+    # a subshell so the global IFS is left alone.
     echo "Error: no such remote in $CONFIG_FILE: $(IFS=' ' && printf '%s' "${UNKNOWN_REMOTES[*]}")" >&2
     echo "       Configured remotes: $(IFS=' ' && printf '%s' "${KNOWN_REMOTES[*]:-(none)}")" >&2
     exit 1
@@ -148,8 +142,8 @@ fi
 # Helper to run git (respects dry-run)
 run_git() {
   if [ "$DRY_RUN" -eq 1 ]; then
-    # "$*" joins on the first character of IFS, which is a newline here, so it
-    # printed every argument on its own line. Space-join explicitly.
+    # "$*" would join on the first character of IFS, a newline here, putting
+    # every argument on its own line. Space-join explicitly.
     printf 'DRY-RUN: git'
     printf ' %s' "$@"
     printf '\n'
@@ -165,27 +159,24 @@ FAILED_ENTRIES=()
 
 # Sanitize one path or remote name into a git ref component.
 #
-# Uses printf, not echo: echo's trailing newline is not in the -c set, so tr
-# translated it too and every generated branch name picked up a stray '_'.
-# The complement set already maps '/', so no second tr is needed.
+# printf, not echo: echo's trailing newline is outside the -c set, so tr would
+# translate it too and leave a stray '_' on the end. The complement set already
+# maps '/', so no second tr is needed.
 sanitize_ref_component() {
   printf '%s' "$1" | tr -c '[:alnum:]_-' '_'
 }
 
 # Throwaway bare repositories used by the dry-run probe below, memoized by
-# "<url> <ref>". Parallel indexed arrays rather than an associative one: these
-# scripts use no bash 4 construct, and macOS still ships bash 3.2.
+# "<url> <ref>". The config vendors many subdirectories out of a handful of
+# upstreams, so probing per entry re-downloads the same history several times
+# over, at roughly 20s and 75MB apiece. The config is whitespace-delimited, so
+# a space is an unambiguous key separator.
 #
-# The config vendors many subdirectories out of a handful of upstreams -- at
-# the time of writing 17 src= entries across 6 repositories, one of them fetched
-# six times -- so probing per entry re-downloaded the same history over and
-# over, at roughly 20s and 75MB apiece. Fetch once per (url, ref) instead.
+# Parallel indexed arrays rather than an associative one: macOS still ships bash
+# 3.2, and nothing in this script uses a bash 4 construct.
 #
-# A key can also hold PROBE_UNREACHABLE, recording a fetch that already failed
-# so an unreadable remote is reported once rather than retried per entry.
-#
-# The config format is whitespace-delimited, so neither field can itself contain
-# a space and a space is an unambiguous key separator.
+# A key can also hold PROBE_UNREACHABLE, so a fetch that already failed is
+# reported once rather than retried per entry.
 PROBE_UNREACHABLE='!unreachable'
 PROBE_KEYS=()
 PROBE_DIRS=()
@@ -206,11 +197,9 @@ probe_lookup() {
   return 0
 }
 
-# Drop every probe directory. Registered on EXIT so an interrupt part way
-# through a dry-run does not strand them in TMPDIR.
-#
-# Only dry-run creates probes, and the split path that installs its own EXIT
-# trap runs only outside dry-run, so the two never contend for the trap.
+# Drop every probe directory. On EXIT so an interrupt part way through a dry-run
+# does not strand them in TMPDIR. Only dry-run creates probes, and the split path
+# installs its own EXIT trap only outside dry-run, so the two never contend.
 cleanup_probe_dirs() {
   local dir
 
@@ -233,25 +222,22 @@ fi
 # Report the object type at <subdir> of a remote's <branch>, as one of
 # 'tree', 'blob', 'none' (path absent) or 'unreachable' (remote unreadable).
 #
-# Assigns to REMOTE_SUBDIR_TYPE rather than printing, so callers do not need a
-# command substitution to read the result. That matters: a substitution runs in
-# a subshell, and the probe cache above would not survive one -- every entry
-# would re-fetch and every probe directory would leak.
+# Assigns to REMOTE_SUBDIR_TYPE rather than printing: a command substitution
+# would run this in a subshell, where the probe cache cannot persist and every
+# probe directory would leak.
 #
 # Outside dry-run the main loop has already fetched, so the remote-tracking ref
-# answers directly. In dry-run nothing has been fetched, and reading the real
-# remote must not disturb this repository:
+# answers directly. In dry-run nothing has been fetched, and the three obvious
+# ways to read the remote all damage this repository:
 #
 #   - a plain fetch pulls entire upstream histories, >100 MB per run
-#   - 'fetch --depth 1' into this repo marks it SHALLOW, and the only thing
-#     that undid that was the gc at the very end -- which --no-prune, --no-gc,
-#     any mid-loop 'exit 1' and Ctrl-C all skip, leaving a shallow repo behind
+#   - 'fetch --depth 1' marks this repo SHALLOW, undone only by the gc at the
+#     very end, which --no-prune, --no-gc, a mid-loop 'exit 1' and Ctrl-C skip
 #   - --filter=blob:none registers the URL as a promisor remote and turns this
 #     into a partial clone, after which real subtree operations fail outright
 #
-# So the dry-run probe fetches into a throwaway bare repo instead. Nothing
-# enters this repository's object store, which is what makes dry-run genuinely
-# read-only.
+# So the probe fetches into a throwaway bare repo. Nothing enters this
+# repository's object store, which is what makes dry-run genuinely read-only.
 REMOTE_SUBDIR_TYPE=""
 remote_subdir_object_type() {
   local remote_name="$1" repo_url="$2" branch_name="$3" subdir="$4"
@@ -287,17 +273,13 @@ remote_subdir_object_type() {
 
 # Reject config paths that would escape the repository or be read as options.
 #
-# src= was checked before this existed; local_prefix reaches 'git subtree add
-# --prefix=' and is just as capable of writing outside the tree, and a leading
-# '-' in any field is an option-injection into the git commands built from it.
-# Every field gets the leading-'-' check, src= included -- dropping it there
-# would quietly lose validation this script already had.
-#
-# remote_name is checked too, and is the field with the widest reach: it is
-# passed to 'git remote get-url', 'git remote add', 'git fetch' and
-# 'git worktree add'. The CLI selector already rejects a dash-prefixed
-# argument, but that guards only the command line -- an entry named
-# '--upload-pack=...' in the config reached all four unfiltered.
+# Every field gets the leading-'-' check, because a dash-prefixed value is an
+# option injection into the git commands built from it. remote_name has the
+# widest reach -- 'git remote get-url', 'git remote add', 'git fetch' and
+# 'git worktree add' -- and the CLI selector's dash check guards only the
+# command line, not the config file. Both local_prefix and src= additionally
+# reach 'git subtree --prefix=', where '..' or a leading '/' writes outside the
+# tree.
 validate_entry_paths() {
   local remote_name="$1" repo_url="$2" branch_name="$3" local_prefix="$4" source_subdir="$5"
   local label value
@@ -344,12 +326,10 @@ entry_in_scope() {
 
 # True when a __split_* branch is one that an in-scope entry could have created.
 #
-# Matched in full against the generated names, not by '__split_<remote>_' as a
-# prefix. That prefix also matches a branch belonging to a different remote
-# whose sanitized name starts with this one plus '_' -- 'foo' against 'foo.bar',
-# which sanitizes to 'foo_bar' -- so 'subtrees.sh foo' would delete a branch the
-# run was explicitly told to leave alone. That is the same over-prune the
-# scoping exists to prevent, just narrowed to a name collision.
+# Matched in full, not by '__split_<remote>_' as a prefix: that prefix also
+# matches branches of a remote whose sanitized name starts with this one plus
+# '_' -- 'foo' against 'foo.bar', which sanitizes to 'foo_bar' -- so
+# 'subtrees.sh foo' would delete refs the run was told to leave alone.
 branch_is_in_scope() {
   local branch="$1" candidate
   shift
@@ -377,22 +357,20 @@ prune_scratch_refs() {
   local pruned=0 branch remote entry_remote entry_prefix san_remote san_prefix
   local in_scope_remotes=() in_scope_branches=()
 
-  # Collect the entries this run is responsible for. A selective run
-  # ('subtrees.sh remoteA') used to prune every remote in the config and every
-  # __split_* branch in the repository, including ones belonging to entries it
-  # was explicitly told not to touch.
+  # Collect the entries this run is responsible for, so a selective run
+  # ('subtrees.sh remoteA') cannot prune refs belonging to entries it was told
+  # not to touch.
   # IFS is set per-read: the global IFS excludes the space, so without this the
-  # whole line lands in entry_remote and nothing is ever recognised as in scope.
+  # whole line lands in entry_remote and nothing is recognised as in scope.
   while IFS=$' \t' read -r entry_remote _ _ entry_prefix _ <&4; do
     case "$entry_remote" in '' | \#*) continue ;; esac
     [ -n "$entry_prefix" ] || continue
     entry_in_scope "$entry_remote" || continue
     in_scope_remotes+=("$entry_remote")
-    # Both names this entry can have left behind. The second is what older
-    # versions of this script generated: they sanitized with 'echo', whose
-    # trailing newline is outside the tr set and so became a stray '_' on the
-    # end of each component. Listing it explicitly keeps those branches
-    # collectable without widening the match to a prefix.
+    # Both names this entry can have left behind. The second is the older
+    # format, from when components were sanitized with 'echo' and picked up a
+    # stray trailing '_'; listing it keeps those branches collectable without
+    # widening the match to a prefix.
     san_remote="$(sanitize_ref_component "$entry_remote")"
     san_prefix="$(sanitize_ref_component "$entry_prefix")"
     in_scope_branches+=("__split_${san_remote}_${san_prefix}")
@@ -402,11 +380,10 @@ prune_scratch_refs() {
   while IFS= read -r branch; do
     [ -n "$branch" ] || continue
     # Scope the sweep only when remotes were named on the command line. A full
-    # run must still collect __split_* branches that match no current entry:
-    # those are left by an entry that was renamed or removed from the config,
-    # and being live refs they keep their fetched upstream history reachable,
-    # so the gc below cannot reclaim it. Filtering them unconditionally traded
-    # the over-prune this function was fixing for a permanent leak.
+    # run must still collect __split_* branches matching no current entry: an
+    # entry renamed or removed from the config leaves those behind, and being
+    # live refs they keep their upstream history reachable, so the gc below
+    # cannot reclaim it.
     if [ "${#REQUESTED_REMOTES[@]}" -gt 0 ]; then
       branch_is_in_scope "$branch" "${in_scope_branches[@]:-}" || continue
     fi
@@ -481,13 +458,10 @@ while read -r line <&3; do
   # Selective processing
   entry_in_scope "$remote_name" || continue
 
-  # Flag handling (extended: src=<subdir> to vendor only that subdirectory)
-  #
-  # The trailing fields are sliced inside the guard rather than collected into
-  # an array first. An entry with no flags leaves that slice empty, and bash
-  # 3.2 -- still the system bash on macOS, which the probe cache above is
-  # already written for -- treats an empty array expansion under 'set -u' as an
-  # unbound variable and aborts the run.
+  # Flag handling (extended: src=<subdir> to vendor only that subdirectory).
+  # Sliced inside the guard rather than collected into an array first: an entry
+  # with no flags leaves the slice empty, and bash 3.2 aborts under 'set -u' on
+  # an empty array expansion.
   SKIP_UPDATE=0
   SOURCE_SUBDIR=""
   if [ "${#parts[@]}" -gt 4 ]; then
@@ -507,14 +481,12 @@ while read -r line <&3; do
   echo ""
   echo "--- Processing: $local_prefix (remote: $remote_name, ref: $branch_name) ---"
 
-  # Validate remote ref exists (network check).
-  # A missing ref is a config error, not a transient condition, so it is
-  # recorded and fails the run rather than being skipped silently.
-  # ls-remote --exit-code distinguishes the two causes the old message
-  # conflated: 2 means the repo was reachable but has no such ref, anything
-  # else (typically 128) means the repo itself could not be read.
-  # Captured via '||' rather than 'if ! ...' because inside an 'if !' branch
-  # $? is the status of the negation (always 0), not of ls-remote.
+  # Validate the remote ref exists (network check). A missing ref is a config
+  # error, not a transient one, so it is recorded and fails the run.
+  # --exit-code separates the two causes: 2 means the repo was reachable but has
+  # no such ref, anything else (typically 128) means it could not be read.
+  # Captured via '||' rather than 'if ! ...', because inside an 'if !' branch $?
+  # is the status of the negation, always 0.
   ls_remote_status=0
   git ls-remote --exit-code "$repo_url" "$branch_name" &>/dev/null || ls_remote_status=$?
   if [ "$ls_remote_status" -ne 0 ]; then
@@ -551,10 +523,8 @@ while read -r line <&3; do
   if [ -n "$SOURCE_SUBDIR" ]; then
     echo "Preparing split (temporary worktree) of subdirectory '$SOURCE_SUBDIR' from $remote_name/$branch_name..."
     run_git fetch "$remote_name" "$branch_name"
-    # Pre-validate the subdirectory exists and is a tree object.
-    # A src= path that has vanished upstream (renamed or removed) is a config
-    # error, not a transient condition: report it loudly and fail the run.
-    # Called bare, not in $(...), so the probe cache survives the call.
+    # Pre-validate that the subdirectory exists and is a tree. Called bare, not
+    # in $(...), so the probe cache survives the call.
     remote_subdir_object_type "$remote_name" "$repo_url" "$branch_name" "$SOURCE_SUBDIR"
     object_type="$REMOTE_SUBDIR_TYPE"
     if [ "$object_type" = "unreachable" ]; then
@@ -580,8 +550,6 @@ while read -r line <&3; do
     split_branch="__split_${sanitized_remote}_${sanitized_prefix}"
     tmp_wt_template="${TMPDIR:-/tmp}/subtree_${sanitized_remote}_${sanitized_prefix}_XXXXXX"
     if [ "$DRY_RUN" -eq 1 ]; then
-      # The inner quotes here used to close the outer string, leaving the path
-      # unquoted and only working because IFS excludes spaces.
       echo "DRY-RUN: tmp_wt=\$(mktemp -d \"$tmp_wt_template\")"
       echo "DRY-RUN: git worktree add --detach \"\$tmp_wt\" \"$remote_name/$branch_name\""
       if git show-ref --verify --quiet "refs/heads/$split_branch"; then
@@ -645,9 +613,8 @@ while read -r line <&3; do
     echo "Fetching and pulling subtree updates..."
     if run_git fetch "$remote_name" "$branch_name"; then
       if run_git subtree pull --prefix="$local_prefix" "$effective_remote" "$effective_ref" --squash; then
-        # Only outside dry-run: run_git printed the command instead of running
-        # it, so nothing was updated and claiming success would be a lie the
-        # trailing "No changes made." then contradicts.
+        # Suppressed in dry-run: run_git only printed the command, so there is
+        # no result to report and the run ends with "No changes made."
         [ "$DRY_RUN" -eq 1 ] || echo "Subtree update successful."
       else
         echo "Error: Subtree pull failed for $local_prefix. Manual intervention required (the repo may be in a merge conflict state)."

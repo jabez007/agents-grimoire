@@ -279,11 +279,17 @@ remote_subdir_object_type() {
 # '-' in any field is an option-injection into the git commands built from it.
 # Every field gets the leading-'-' check, src= included -- dropping it there
 # would quietly lose validation this script already had.
+#
+# remote_name is checked too, and is the field with the widest reach: it is
+# passed to 'git remote get-url', 'git remote add', 'git fetch' and
+# 'git worktree add'. The CLI selector already rejects a dash-prefixed
+# argument, but that guards only the command line -- an entry named
+# '--upload-pack=...' in the config reached all four unfiltered.
 validate_entry_paths() {
   local remote_name="$1" repo_url="$2" branch_name="$3" local_prefix="$4" source_subdir="$5"
   local label value
 
-  for label in "repo_url:$repo_url" "ref:$branch_name" "prefix:$local_prefix" "src:$source_subdir"; do
+  for label in "remote:$remote_name" "repo_url:$repo_url" "ref:$branch_name" "prefix:$local_prefix" "src:$source_subdir"; do
     value="${label#*:}"
     case "$value" in
     -*)
@@ -370,7 +376,15 @@ prune_scratch_refs() {
 
   while IFS= read -r branch; do
     [ -n "$branch" ] || continue
-    branch_is_in_scope "$branch" "${branch_prefixes[@]:-}" || continue
+    # Scope the sweep only when remotes were named on the command line. A full
+    # run must still collect __split_* branches that match no current entry:
+    # those are left by an entry that was renamed or removed from the config,
+    # and being live refs they keep their fetched upstream history reachable,
+    # so the gc below cannot reclaim it. Filtering them unconditionally traded
+    # the over-prune this function was fixing for a permanent leak.
+    if [ "${#REQUESTED_REMOTES[@]}" -gt 0 ]; then
+      branch_is_in_scope "$branch" "${branch_prefixes[@]:-}" || continue
+    fi
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "DRY-RUN: git branch -D $branch"
       pruned=$((pruned + 1))

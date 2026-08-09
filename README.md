@@ -59,9 +59,14 @@ The script detects installed CLIs and configures each supported target:
 | :--- | :--- | :--- | :--- | :--- |
 | Gemini CLI | `~/.gemini/GEMINI.md` | Gemini skill linker | `~/.gemini/agents/` | `~/.gemini/commands/` |
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
-| Antigravity CLI | `~/.agents/AGENTS.md` | Gemini/Antigravity skill paths | `~/.gemini/antigravity/agents/` | — |
+| Antigravity CLI | — | Gemini/Antigravity skill paths | `~/.gemini/antigravity/agents/` | — |
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
+
+Activating a soul also links it to `~/.agents/AGENTS.md`. That path is the cross-CLI
+AGENTS.md convention rather than any one CLI's file — Codex reads its own instructions
+from `~/.codex/AGENTS.md`, and `~/.agents/skills/` is where Codex finds skills — so it
+is written whenever a soul is activated, and `--only` / `--skip` never withhold it.
 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.

@@ -26,25 +26,28 @@ SOULS_DIR="$PROJECT_ROOT/souls"
 AGENTS_DIR="$PROJECT_ROOT/agents"
 COMMANDS_DIR="$PROJECT_ROOT/commands"
 
-# Where the primary personality is linked, one row per CLI: the CLI whose
-# --only/--skip selection governs the row, the label shown in progress output,
-# and the path. Index-matched arrays rather than one delimited string, because
-# a $HOME containing the delimiter would corrupt the mapping.
+# Where the primary personality is linked, one row per destination: the CLI
+# whose --only/--skip selection governs the row, the label shown in progress
+# output, and the path. Index-matched arrays rather than one delimited string,
+# because a $HOME containing the delimiter would corrupt the mapping.
 #
 # Every consumer below -- linking, disconnecting, and the check that decides
 # whether to offer a disconnect at all -- walks this one table and applies
-# cli_enabled to the same column, so a narrowed run cannot write one set of
+# soul_row_enabled to the same column, so a narrowed run cannot write one set of
 # paths and remove another.
 #
-# ~/.agents/AGENTS.md is Antigravity only. Section 2.4 does install Codex skills
-# into ~/.agents/skills, but Codex reads its global instructions from
-# $CODEX_HOME/AGENTS.md -- that is ~/.codex/AGENTS.md -- and never from
-# ~/.agents/AGENTS.md. Verified with 'codex debug prompt-input', which renders
-# the model-visible prompt offline: a marker in $CODEX_HOME/AGENTS.md appears,
-# the same marker in $HOME/.agents/AGENTS.md does not. Listing codex on that row
-# would write a file no CLI in a '--only=codex' run reads.
-SOUL_CLIS=(codex gemini claude opencode antigravity)
-SOUL_LABELS=(Codex Gemini Claude OpenCode Antigravity)
+# The last row is the cross-CLI AGENTS.md convention rather than any single
+# CLI's file, so it carries the 'all' pseudo-CLI and is written whenever a soul
+# is activated. Gating it on one name would be wrong either way: Codex reads its
+# global instructions from $CODEX_HOME/AGENTS.md -- that is ~/.codex/AGENTS.md,
+# the first row -- and never from ~/.agents/AGENTS.md, verified with 'codex
+# debug prompt-input', which renders the model-visible prompt offline; a marker
+# in $CODEX_HOME/AGENTS.md appears, the same marker in ~/.agents/AGENTS.md does
+# not. Meanwhile section 2.4 installs Codex skills into ~/.agents/skills, so the
+# directory is not one CLI's either. Anything that honours the convention picks
+# the file up, so it is not withheld on the strength of which CLIs were named.
+SOUL_CLIS=(codex gemini claude opencode all)
+SOUL_LABELS=(Codex Gemini Claude OpenCode "shared AGENTS.md")
 SOUL_TARGETS=(
   "$HOME/.codex/AGENTS.md"
   "$HOME/.gemini/GEMINI.md"
@@ -52,6 +55,15 @@ SOUL_TARGETS=(
   "$HOME/.config/opencode/AGENTS.md"
   "$HOME/.agents/AGENTS.md"
 )
+
+# True when this run is responsible for a soul row. The 'all' pseudo-CLI marks a
+# path that belongs to no single CLI, so --only/--skip never withholds it.
+soul_row_enabled() {
+  local cli="$1"
+
+  [ "$cli" = all ] && return 0
+  cli_enabled "$cli"
+}
 
 is_project_soul_link() {
   local link_path="$1"
@@ -64,15 +76,16 @@ is_project_soul_link() {
     [[ "${link_target#"$SOULS_DIR/"}" != */* ]]
 }
 
-# Both of these are gated on cli_enabled, like the linking is: under
+# Both of these filter on soul_row_enabled, like the linking does: under
 # '--only=claude' a Gemini link is not this run's to report on or to remove.
-# Ungated, the menu would offer a disconnect that then deleted links for CLIs
-# the run was explicitly told to leave alone.
+# Unfiltered, the menu would offer a disconnect that then deleted links for CLIs
+# the run was explicitly told to leave alone. The shared AGENTS.md row is always
+# in scope, so disconnect removes exactly what activation would have written.
 has_project_soul_links() {
   local i
 
   for i in "${!SOUL_TARGETS[@]}"; do
-    cli_enabled "${SOUL_CLIS[i]}" || continue
+    soul_row_enabled "${SOUL_CLIS[i]}" || continue
     if is_project_soul_link "${SOUL_TARGETS[i]}"; then
       return 0
     fi
@@ -85,7 +98,7 @@ disconnect_project_souls() {
   local i
 
   for i in "${!SOUL_TARGETS[@]}"; do
-    cli_enabled "${SOUL_CLIS[i]}" || continue
+    soul_row_enabled "${SOUL_CLIS[i]}" || continue
     if is_project_soul_link "${SOUL_TARGETS[i]}"; then
       rm -v "${SOUL_TARGETS[i]}"
     fi
@@ -486,7 +499,7 @@ link_soul_for() {
   local label="${SOUL_LABELS[index]}"
   local target="${SOUL_TARGETS[index]}"
 
-  if ! cli_enabled "$cli"; then
+  if ! soul_row_enabled "$cli"; then
     echo "  Skipping $label personality link (not selected)."
     return 0
   fi

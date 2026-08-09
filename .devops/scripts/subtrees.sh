@@ -452,20 +452,27 @@ while read -r line <&3; do
   repo_url="${parts[1]}"
   branch_name="${parts[2]}"
   local_prefix="${parts[3]}"
-  flags=("${parts[@]:4}")
 
   # Selective processing
   entry_in_scope "$remote_name" || continue
 
   # Flag handling (extended: src=<subdir> to vendor only that subdirectory)
+  #
+  # The trailing fields are sliced inside the guard rather than collected into
+  # an array first. An entry with no flags leaves that slice empty, and bash
+  # 3.2 -- still the system bash on macOS, which the probe cache above is
+  # already written for -- treats an empty array expansion under 'set -u' as an
+  # unbound variable and aborts the run.
   SKIP_UPDATE=0
   SOURCE_SUBDIR=""
-  for f in "${flags[@]}"; do
-    case "$f" in
-    skip_update) SKIP_UPDATE=1 ;;
-    src=*) SOURCE_SUBDIR="${f#src=}" ;;
-    esac
-  done
+  if [ "${#parts[@]}" -gt 4 ]; then
+    for f in "${parts[@]:4}"; do
+      case "$f" in
+      skip_update) SKIP_UPDATE=1 ;;
+      src=*) SOURCE_SUBDIR="${f#src=}" ;;
+      esac
+    done
+  fi
 
   # Reject paths that escape the repo or read as options. A dangerous config is
   # a hard stop rather than a collected failure: the run should not continue

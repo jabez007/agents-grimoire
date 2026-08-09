@@ -26,12 +26,31 @@ SOULS_DIR="$PROJECT_ROOT/souls"
 AGENTS_DIR="$PROJECT_ROOT/agents"
 COMMANDS_DIR="$PROJECT_ROOT/commands"
 
+# Where the primary personality is linked, one row per CLI: the CLI whose
+# --only/--skip selection governs the row, the label shown in progress output,
+# and the path. Index-matched arrays rather than one delimited string, because
+# a $HOME containing the delimiter would corrupt the mapping.
+#
+# Every consumer below -- linking, disconnecting, and the check that decides
+# whether to offer a disconnect at all -- walks this one table and applies
+# cli_enabled to the same column, so a narrowed run cannot write one set of
+# paths and remove another.
+#
+# ~/.agents/AGENTS.md is Antigravity only. Section 2.4 does install Codex skills
+# into ~/.agents/skills, but Codex reads its global instructions from
+# $CODEX_HOME/AGENTS.md -- that is ~/.codex/AGENTS.md -- and never from
+# ~/.agents/AGENTS.md. Verified with 'codex debug prompt-input', which renders
+# the model-visible prompt offline: a marker in $CODEX_HOME/AGENTS.md appears,
+# the same marker in $HOME/.agents/AGENTS.md does not. Listing codex on that row
+# would write a file no CLI in a '--only=codex' run reads.
+SOUL_CLIS=(codex gemini claude opencode antigravity)
+SOUL_LABELS=(Codex Gemini Claude OpenCode Antigravity)
 SOUL_TARGETS=(
   "$HOME/.codex/AGENTS.md"
   "$HOME/.gemini/GEMINI.md"
   "$HOME/.claude/CLAUDE.md"
-  "$HOME/.agents/AGENTS.md"
   "$HOME/.config/opencode/AGENTS.md"
+  "$HOME/.agents/AGENTS.md"
 )
 
 is_project_soul_link() {
@@ -45,11 +64,16 @@ is_project_soul_link() {
     [[ "${link_target#"$SOULS_DIR/"}" != */* ]]
 }
 
+# Both of these are gated on cli_enabled, like the linking is: under
+# '--only=claude' a Gemini link is not this run's to report on or to remove.
+# Ungated, the menu would offer a disconnect that then deleted links for CLIs
+# the run was explicitly told to leave alone.
 has_project_soul_links() {
-  local target
+  local i
 
-  for target in "${SOUL_TARGETS[@]}"; do
-    if is_project_soul_link "$target"; then
+  for i in "${!SOUL_TARGETS[@]}"; do
+    cli_enabled "${SOUL_CLIS[i]}" || continue
+    if is_project_soul_link "${SOUL_TARGETS[i]}"; then
       return 0
     fi
   done
@@ -58,11 +82,12 @@ has_project_soul_links() {
 }
 
 disconnect_project_souls() {
-  local target
+  local i
 
-  for target in "${SOUL_TARGETS[@]}"; do
-    if is_project_soul_link "$target"; then
-      rm -v "$target"
+  for i in "${!SOUL_TARGETS[@]}"; do
+    cli_enabled "${SOUL_CLIS[i]}" || continue
+    if is_project_soul_link "${SOUL_TARGETS[i]}"; then
+      rm -v "${SOUL_TARGETS[i]}"
     fi
   done
 }
@@ -449,50 +474,37 @@ else
   fi
 fi
 
-# Link the selected soul into one CLI config path, honouring --only/--skip.
+# Link the selected soul into one row of the SOUL_* tables, honouring
+# --only/--skip. Takes the row index.
 #
-#   $1  destination path
-#   $2  label for progress output
-#   $3+ CLI names that read this path; the link is written if any is selected
-#
-# Config directories are created only when the link is actually written, so a
+# The config directory is created only when the link is actually written, so a
 # narrowed run no longer materialises ~/.config/opencode and friends for CLIs
 # the user does not have.
 link_soul_for() {
-  local target="$1" label="$2" cli
-  shift 2
+  local index="$1"
+  local cli="${SOUL_CLIS[index]}"
+  local label="${SOUL_LABELS[index]}"
+  local target="${SOUL_TARGETS[index]}"
 
-  for cli in "$@"; do
-    if cli_enabled "$cli"; then
-      mkdir -p "$(dirname "$target")"
-      if [ -L "$target" ] || [ -f "$target" ]; then
-        echo "  Updating existing $label personality link..."
-      fi
-      ln -sfv "$SOUL_SRC" "$target"
-      return 0
-    fi
-  done
+  if ! cli_enabled "$cli"; then
+    echo "  Skipping $label personality link (not selected)."
+    return 0
+  fi
 
-  echo "  Skipping $label personality link (not selected)."
+  mkdir -p "$(dirname "$target")"
+  if [ -L "$target" ] || [ -f "$target" ]; then
+    echo "  Updating existing $label personality link..."
+  fi
+  ln -sfv "$SOUL_SRC" "$target"
 }
 
 if [ "$SOUL_ACTION" = "activate" ]; then
   SOUL_SRC="$SOULS_DIR/$SELECTED_SOUL.md"
   echo "Activating primary personality globally: $SELECTED_SOUL"
 
-  link_soul_for "$HOME/.codex/AGENTS.md" "Codex" codex
-  link_soul_for "$HOME/.gemini/GEMINI.md" "Gemini" gemini
-  link_soul_for "$HOME/.claude/CLAUDE.md" "Claude" claude
-  link_soul_for "$HOME/.config/opencode/AGENTS.md" "OpenCode" opencode
-
-  # Antigravity only. Section 2.4 does install Codex skills into ~/.agents/skills,
-  # but Codex reads its global instructions from $CODEX_HOME/AGENTS.md -- that is
-  # ~/.codex/AGENTS.md, linked above -- and never from ~/.agents/AGENTS.md.
-  # Verified with 'codex debug prompt-input', which renders the model-visible
-  # prompt offline: a marker in $CODEX_HOME/AGENTS.md appears, the same marker in
-  # $HOME/.agents/AGENTS.md does not. Gating this on codex as well would write a
-  # file no CLI in a '--only=codex' run reads.
-  link_soul_for "$HOME/.agents/AGENTS.md" "Antigravity" antigravity
+  for soul_index in "${!SOUL_TARGETS[@]}"; do
+    link_soul_for "$soul_index"
+  done
 
   echo "  Successfully linked $SOUL_SRC as the global primary personality."
 elif [ "$SOUL_ACTION" = "disconnect" ]; then

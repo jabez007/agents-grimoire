@@ -628,17 +628,40 @@ EOF
         # through section 2, with skills and agents already installed and
         # Antigravity, Codex and OpenCode never reached.
         #
+        # Each command is truncated at its first comma and then trimmed at both
+        # ends before the 'Bash(...)' wrapper goes on. Both are needed for the
+        # grant to match the command Claude actually runs:
+        #
+        #   comma      - 'allowed-tools' is itself a comma-separated list, so a
+        #                comma anywhere inside an entry splits it into two
+        #                broken halves. '!{git log --pretty=format:%h,%s}' is
+        #                read as 'Bash(git log --pretty=format:%h' plus
+        #                '%s:*)', neither of which grants anything.
+        #   whitespace - the grant is compared against a trimmed command, so
+        #                the leading space in '!{ git diff }' would leave
+        #                'Bash( git diff:*)' matching nothing.
+        #
+        # Truncating is safe because 'Bash(x:*)' matches any command starting
+        # with x, so a prefix of the command still grants it -- just more
+        # broadly than the literal text, which is why it is called out below.
+        # Dropping the entry instead would leave the command refused at runtime
+        # with nothing in the file to point at.
+        #
         # The entries are joined by awk rather than 'paste -sd , | sed s/,/, /':
         # that sed put a space after every comma in the output, including the
-        # ones inside a command, so '!{git log --pretty=format:%h,%s}' became
-        # 'Bash(git log --pretty=format:%h, %s:*)' -- a grant that matches
-        # nothing, leaving the command refused exactly as if it had none.
+        # ones inside a command.
         cmd_allowed_tools=$(
           { printf '%s\n' "$cmd_prompt" | grep -o '!{[^}]*}' || true; } |
-            sed -e 's/^!{//' -e 's/}$//' -e 's/[[:space:]]*$//' |
+            sed -e 's/^!{//' -e 's/}$//' -e 's/,.*$//' \
+              -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
             awk 'NF' | sort -u |
             awk '{ printf "%s%s", (NR > 1 ? ", " : ""), "Bash(" $0 ":*)" }'
         )
+
+        if printf '%s\n' "$cmd_prompt" | grep -q '!{[^},]*,[^}]*}'; then
+          echo "    Note: /$cmd_basename injects a command containing a comma."
+          echo "          Its grant covers only the text before the comma, so it is broader than the command itself."
+        fi
 
         # Quoted like the description above, not written bare. A command
         # containing ': ' (or leading '[', '{', '&', '*') is legal shell but

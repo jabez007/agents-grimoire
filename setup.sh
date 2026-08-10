@@ -13,14 +13,26 @@
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode.
 # --only and --skip accept comma-separated lists and cannot be combined.
 #
-# Without a terminal (CI, pipes) the script never prompts: Beads installation is
-# skipped and the personality is left unchanged. Pass the personality
-# positionally to configure one unattended. Answers cannot be piped in.
+# Without a terminal (CI, redirected stdin) the script never prompts: Beads
+# installation is skipped and the personality is left unchanged. Pass the
+# personality positionally to configure one unattended. The script itself must
+# be run from a checkout rather than piped to Bash.
 
 set -euo pipefail
 
+# The adjacent skills, souls, agents, and commands directories are the install
+# source, so setup cannot determine its project root when read from stdin.
+SCRIPT_SOURCE="${BASH_SOURCE[0]-}"
+case "$SCRIPT_SOURCE" in
+"" | /dev/stdin | /dev/fd/*)
+  echo "Error: setup.sh must be run from a checked-out repository, not piped to Bash." >&2
+  echo "       Clone or download the repository, then run ./setup.sh." >&2
+  exit 1
+  ;;
+esac
+
 # Determine project root (current directory of this script)
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "$SCRIPT_SOURCE")" &>/dev/null && pwd)"
 SKILLS_DIR="$PROJECT_ROOT/skills"
 SOULS_DIR="$PROJECT_ROOT/souls"
 AGENTS_DIR="$PROJECT_ROOT/agents"
@@ -201,12 +213,11 @@ escape_json_string() {
 # cannot answer.
 #
 # Under 'set -euo pipefail' a bare 'read' that reaches EOF returns 1, which
-# aborts the whole script with no diagnostic -- so any piped, CI or
-# 'curl | bash' invocation died at the first prompt looking like a crash.
+# aborts the whole script with no diagnostic. Guarding each prompt lets CI and
+# direct invocations with redirected stdin use the non-interactive defaults.
 #
 # Prompting is attempted only when stdin is a terminal. Reading from a
-# non-terminal stdin would consume whatever happens to be on it, which for
-# 'curl | bash' is the remainder of this script. Callers that need an
+# non-terminal stdin would consume unrelated caller input. Callers that need an
 # unattended answer should pass it positionally instead (e.g. 'setup.sh none').
 #
 # Returns non-zero when no answer could be read; the caller supplies the
@@ -636,10 +647,9 @@ EOF
         # Extract prompt content
         cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
 
-        # Claude only runs a !-prefixed command if the command file also grants
-        # it in 'allowed-tools'; without that the line is refused at runtime.
-        # Derive one Bash(...) entry per distinct !{...} in the prompt, so the
-        # grant stays as narrow as the command actually needs.
+        # Pre-approve only the exact dynamic-context commands declared in the
+        # prompt. A trailing wildcard would also authorize arbitrary variants
+        # of each command for the rest of the invocation turn.
         #
         # Read from $cmd_prompt, not the file: only the prompt block becomes the
         # command, so only it should widen the grant. Scanning the whole TOML let
@@ -653,46 +663,16 @@ EOF
         # through section 2, with skills and agents already installed and
         # Antigravity, Codex and OpenCode never reached.
         #
-        # Each command is truncated at its first comma and then trimmed at both
-        # ends before the 'Bash(...)' wrapper goes on. Both are needed for the
-        # grant to match the command Claude actually runs:
-        #
-        #   comma      - 'allowed-tools' is itself a comma-separated list, so a
-        #                comma anywhere inside an entry splits it into two
-        #                broken halves. '!{git log --pretty=format:%h,%s}' is
-        #                read as 'Bash(git log --pretty=format:%h' plus
-        #                '%s:*)', neither of which grants anything.
-        #   whitespace - the grant is compared against a trimmed command, so
-        #                the leading space in '!{ git diff }' would leave
-        #                'Bash( git diff:*)' matching nothing.
-        #
-        # Truncating is safe because 'Bash(x:*)' matches any command starting
-        # with x, so a prefix of the command still grants it -- just more
-        # broadly than the literal text, which is why it is called out below.
-        # Dropping the entry instead would leave the command refused at runtime
-        # with nothing in the file to point at.
-        #
-        # The entries are joined by awk rather than 'paste -sd , | sed s/,/, /':
-        # that sed put a space after every comma in the output, including the
-        # ones inside a command.
+        # Whitespace is trimmed because permission matching uses the normalized
+        # command text. Entries are later emitted as a YAML sequence, so commas
+        # remain part of the command instead of being treated as separators.
         cmd_allowed_tools=$(
           { printf '%s\n' "$cmd_prompt" | grep -o '!{[^}]*}' || true; } |
-            sed -e 's/^!{//' -e 's/}$//' -e 's/,.*$//' \
+            sed -e 's/^!{//' -e 's/}$//' \
               -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
             awk 'NF' | sort -u |
-            awk '{ printf "%s%s", (NR > 1 ? ", " : ""), "Bash(" $0 ":*)" }'
+            sed -e 's/^/Bash(/' -e 's/$/)/'
         )
-
-        if printf '%s\n' "$cmd_prompt" | grep -q '!{[^},]*,[^}]*}'; then
-          echo "    Note: /$cmd_basename injects a command containing a comma."
-          echo "          Its grant covers only the text before the comma, so it is broader than the command itself."
-        fi
-
-        # Quoted like the description above, not written bare. A command
-        # containing ': ' (or leading '[', '{', '&', '*') is legal shell but
-        # not a legal YAML plain scalar, and would make the whole frontmatter
-        # block fail to parse rather than just widening the grant.
-        escaped_cmd_allowed_tools=$(printf '%s' "$cmd_allowed_tools" | escape_yaml_double_quoted)
 
         # Convert placeholders
         # {{args}} -> $ARGUMENTS
@@ -705,7 +685,11 @@ EOF
           echo "---"
           echo "description: \"$escaped_cmd_desc\""
           if [ -n "$cmd_allowed_tools" ]; then
-            echo "allowed-tools: \"$escaped_cmd_allowed_tools\""
+            echo "allowed-tools:"
+            while IFS= read -r allowed_tool; do
+              escaped_allowed_tool=$(printf '%s' "$allowed_tool" | escape_yaml_double_quoted)
+              printf '  - "%s"\n' "$escaped_allowed_tool"
+            done <<<"$cmd_allowed_tools"
           fi
           echo "---"
           printf '%s\n' "$cmd_prompt"

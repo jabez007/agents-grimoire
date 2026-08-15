@@ -12,23 +12,70 @@
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode.
 # --only and --skip accept comma-separated lists and cannot be combined.
+#
+# Without a terminal (CI, redirected stdin) the script never prompts: Beads
+# installation is skipped and the personality is left unchanged. Pass the
+# personality positionally to configure one unattended. The script itself must
+# be run from a checkout rather than piped to Bash.
 
 set -euo pipefail
 
+# The adjacent skills, souls, agents, and commands directories are the install
+# source, so setup cannot determine its project root when read from stdin.
+SCRIPT_SOURCE="${BASH_SOURCE[0]-}"
+case "$SCRIPT_SOURCE" in
+"" | /dev/stdin | /dev/fd/*)
+  echo "Error: setup.sh must be run from a checked-out repository, not piped to Bash." >&2
+  echo "       Clone or download the repository, then run ./setup.sh." >&2
+  exit 1
+  ;;
+esac
+
 # Determine project root (current directory of this script)
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "$SCRIPT_SOURCE")" &>/dev/null && pwd)"
 SKILLS_DIR="$PROJECT_ROOT/skills"
 SOULS_DIR="$PROJECT_ROOT/souls"
 AGENTS_DIR="$PROJECT_ROOT/agents"
 COMMANDS_DIR="$PROJECT_ROOT/commands"
 
+# Where the primary personality is linked, one row per destination: the CLI
+# whose --only/--skip selection governs the row, the label shown in progress
+# output, and the path. Index-matched arrays rather than one delimited string,
+# because a $HOME containing the delimiter would corrupt the mapping.
+#
+# Every consumer below -- linking, disconnecting, and the check that decides
+# whether to offer a disconnect at all -- walks this one table and applies
+# soul_row_enabled to the same column, so a narrowed run cannot write one set of
+# paths and remove another.
+#
+# The last row is the cross-CLI AGENTS.md convention rather than any single
+# CLI's file, so it carries the 'all' pseudo-CLI and is written whenever a soul
+# is activated. Gating it on one name would be wrong either way: Codex reads its
+# global instructions from $CODEX_HOME/AGENTS.md -- that is ~/.codex/AGENTS.md,
+# the first row -- and never from ~/.agents/AGENTS.md, verified with 'codex
+# debug prompt-input', which renders the model-visible prompt offline; a marker
+# in $CODEX_HOME/AGENTS.md appears, the same marker in ~/.agents/AGENTS.md does
+# not. Meanwhile section 2.4 installs Codex skills into ~/.agents/skills, so the
+# directory is not one CLI's either. Anything that honours the convention picks
+# the file up, so it is not withheld on the strength of which CLIs were named.
+SOUL_CLIS=(codex gemini claude opencode all)
+SOUL_LABELS=(Codex Gemini Claude OpenCode "shared AGENTS.md")
 SOUL_TARGETS=(
   "$HOME/.codex/AGENTS.md"
   "$HOME/.gemini/GEMINI.md"
   "$HOME/.claude/CLAUDE.md"
-  "$HOME/.agents/AGENTS.md"
   "$HOME/.config/opencode/AGENTS.md"
+  "$HOME/.agents/AGENTS.md"
 )
+
+# True when this run is responsible for a soul row. The 'all' pseudo-CLI marks a
+# path that belongs to no single CLI, so --only/--skip never withholds it.
+soul_row_enabled() {
+  local cli="$1"
+
+  [ "$cli" = all ] && return 0
+  cli_enabled "$cli"
+}
 
 is_project_soul_link() {
   local link_path="$1"
@@ -41,11 +88,17 @@ is_project_soul_link() {
     [[ "${link_target#"$SOULS_DIR/"}" != */* ]]
 }
 
+# Both of these filter on soul_row_enabled, like the linking does: under
+# '--only=claude' a Gemini link is not this run's to report on or to remove.
+# Unfiltered, the menu would offer a disconnect that then deleted links for CLIs
+# the run was explicitly told to leave alone. The shared AGENTS.md row is always
+# in scope, so disconnect removes exactly what activation would have written.
 has_project_soul_links() {
-  local target
+  local i
 
-  for target in "${SOUL_TARGETS[@]}"; do
-    if is_project_soul_link "$target"; then
+  for i in "${!SOUL_TARGETS[@]}"; do
+    soul_row_enabled "${SOUL_CLIS[i]}" || continue
+    if is_project_soul_link "${SOUL_TARGETS[i]}"; then
       return 0
     fi
   done
@@ -54,11 +107,12 @@ has_project_soul_links() {
 }
 
 disconnect_project_souls() {
-  local target
+  local i
 
-  for target in "${SOUL_TARGETS[@]}"; do
-    if is_project_soul_link "$target"; then
-      rm -v "$target"
+  for i in "${!SOUL_TARGETS[@]}"; do
+    soul_row_enabled "${SOUL_CLIS[i]}" || continue
+    if is_project_soul_link "${SOUL_TARGETS[i]}"; then
+      rm -v "${SOUL_TARGETS[i]}"
     fi
   done
 }
@@ -137,6 +191,44 @@ escape_toml_basic_string() {
 
 escape_yaml_double_quoted() {
   sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+# Escape a single-line value for use inside a JSON string literal.
+#
+# Frontmatter descriptions routinely contain double quotes (see prose-critic),
+# which produced syntactically invalid agent.json until this existed. Values
+# come from extract_frontmatter_value, which emits exactly one line, so only
+# backslash, quote and tab need handling -- there is no newline to encode.
+#
+# The tab rule embeds a literal tab via $'...' rather than writing '\t' in the
+# expression: BSD/macOS sed does not read '\t' in a BRE as a tab, it matches the
+# letter 't'. Spelled the portable way that failure is impossible; spelled the
+# GNU way it silently rewrote every 't' in a name or description as '\t', which
+# is still valid JSON and so never surfaced as an error.
+escape_json_string() {
+  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e $'s/\t/\\\\t/g'
+}
+
+# Read one line of input into the named variable, tolerating a stdin that
+# cannot answer.
+#
+# Under 'set -euo pipefail' a bare 'read' that reaches EOF returns 1, which
+# aborts the whole script with no diagnostic. Guarding each prompt lets CI and
+# direct invocations with redirected stdin use the non-interactive defaults.
+#
+# Prompting is attempted only when stdin is a terminal. Reading from a
+# non-terminal stdin would consume unrelated caller input. Callers that need an
+# unattended answer should pass it positionally instead (e.g. 'setup.sh none').
+#
+# Returns non-zero when no answer could be read; the caller supplies the
+# default that fits its own context.
+prompt_for() {
+  local var_name="$1" message="$2" reply
+
+  [ -t 0 ] || return 1
+  read -rp "$message" reply || return 1
+
+  printf -v "$var_name" '%s' "$reply"
 }
 
 normalize_agent_prompt() {
@@ -302,7 +394,11 @@ fi
 if ! command -v bd &>/dev/null; then
   echo "The 'bd' (Beads) CLI is not installed. It is required for the 'strand-weaver' skill."
   echo "Would you like to install it globally via npm? (Requires sudo if not using nvm)"
-  read -rp "Install beads? (y/n): " install_beads
+
+  install_beads=""
+  prompt_for install_beads "Install beads? (y/n): " ||
+    echo "  No interactive terminal; assuming 'no'."
+
   if [[ "$install_beads" =~ ^[Yy]$ ]]; then
     if npm install -g @beads/bd; then
       echo "  Successfully installed Beads."
@@ -363,6 +459,13 @@ if [ $# -gt 0 ]; then
       fi
       ;;
   esac
+elif [ ! -t 0 ]; then
+  # No personality argument and nobody to ask. Leaving the existing
+  # configuration alone is the same outcome as an explicit 'none', and is the
+  # only safe default: this runs before any linking, so guessing a personality
+  # here would rewrite five global config files unattended.
+  echo "No personality given and no interactive terminal; leaving the current personality unchanged."
+  echo "  Pass a name to choose one unattended (e.g. 'setup.sh faolan'), or 'none' to silence this."
 else
   echo "Please select a primary personality:"
   for i in "${!AVAILABLE_SOULS[@]}"; do
@@ -379,7 +482,10 @@ else
     echo "  $DISCONNECT_CHOICE) Disconnect project soul links"
   fi
 
-  read -rp "Enter choice (1-$LAST_CHOICE): " choice
+  # A terminal can still yield no answer (Ctrl-D), so the read is guarded too.
+  choice=""
+  prompt_for choice "Enter choice (1-$LAST_CHOICE): " || printf '\n'
+
   if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#AVAILABLE_SOULS[@]}" ]; then
     SELECTED_SOUL="${AVAILABLE_SOULS[$((choice - 1))]}"
     SOUL_ACTION="activate"
@@ -392,46 +498,37 @@ else
   fi
 fi
 
+# Link the selected soul into one row of the SOUL_* tables, honouring
+# --only/--skip. Takes the row index.
+#
+# The config directory is created only when the link is actually written, so a
+# narrowed run no longer materialises ~/.config/opencode and friends for CLIs
+# the user does not have.
+link_soul_for() {
+  local index="$1"
+  local cli="${SOUL_CLIS[index]}"
+  local label="${SOUL_LABELS[index]}"
+  local target="${SOUL_TARGETS[index]}"
+
+  if ! soul_row_enabled "$cli"; then
+    echo "  Skipping $label personality link (not selected)."
+    return 0
+  fi
+
+  mkdir -p "$(dirname "$target")"
+  if [ -L "$target" ] || [ -f "$target" ]; then
+    echo "  Updating existing $label personality link..."
+  fi
+  ln -sfv "$SOUL_SRC" "$target"
+}
+
 if [ "$SOUL_ACTION" = "activate" ]; then
   SOUL_SRC="$SOULS_DIR/$SELECTED_SOUL.md"
   echo "Activating primary personality globally: $SELECTED_SOUL"
 
-  # Ensure global config directories exist
-  mkdir -p "$HOME/.gemini"
-  mkdir -p "$HOME/.claude"
-  mkdir -p "$HOME/.agents"
-  mkdir -p "$HOME/.codex"
-  mkdir -p "$HOME/.config/opencode"
-
-  # Link for Codex CLI (Global)
-  if [ -L "$HOME/.codex/AGENTS.md" ] || [ -f "$HOME/.codex/AGENTS.md" ]; then
-    echo "  Updating existing Codex personality link..."
-  fi
-  ln -sfv "$SOUL_SRC" "$HOME/.codex/AGENTS.md"
-
-  # Link for Gemini CLI (Global)
-  if [ -L "$HOME/.gemini/GEMINI.md" ] || [ -f "$HOME/.gemini/GEMINI.md" ]; then
-    echo "  Updating existing Gemini personality link..."
-  fi
-  ln -sfv "$SOUL_SRC" "$HOME/.gemini/GEMINI.md"
-
-  # Link for Claude Code (Global)
-  if [ -L "$HOME/.claude/CLAUDE.md" ] || [ -f "$HOME/.claude/CLAUDE.md" ]; then
-    echo "  Updating existing Claude personality link..."
-  fi
-  ln -sfv "$SOUL_SRC" "$HOME/.claude/CLAUDE.md"
-
-  # Link for Antigravity CLI (Global - AGENTS.md in ~/.agents)
-  if [ -L "$HOME/.agents/AGENTS.md" ] || [ -f "$HOME/.agents/AGENTS.md" ]; then
-    echo "  Updating existing ~/.agents/AGENTS.md personality link..."
-  fi
-  ln -sfv "$SOUL_SRC" "$HOME/.agents/AGENTS.md"
-
-  # Link for OpenCode (Global)
-  if [ -L "$HOME/.config/opencode/AGENTS.md" ] || [ -f "$HOME/.config/opencode/AGENTS.md" ]; then
-    echo "  Updating existing OpenCode personality link..."
-  fi
-  ln -sfv "$SOUL_SRC" "$HOME/.config/opencode/AGENTS.md"
+  for soul_index in "${!SOUL_TARGETS[@]}"; do
+    link_soul_for "$soul_index"
+  done
 
   echo "  Successfully linked $SOUL_SRC as the global primary personality."
 elif [ "$SOUL_ACTION" = "disconnect" ]; then
@@ -541,27 +638,62 @@ EOF
     for cmd_file in "$COMMANDS_DIR"/*.toml; do
       if [ -f "$cmd_file" ]; then
         cmd_basename=$(basename "$cmd_file" .toml)
-        
+
         # Extract metadata
         cmd_desc=$(extract_toml_string "$cmd_file" "description")
         cmd_desc=${cmd_desc:-Custom command}
         escaped_cmd_desc=$(printf '%s' "$cmd_desc" | escape_yaml_double_quoted)
-        
+
         # Extract prompt content
         cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
-        
+
+        # Pre-approve only the exact dynamic-context commands declared in the
+        # prompt. A trailing wildcard would also authorize arbitrary variants
+        # of each command for the rest of the invocation turn.
+        #
+        # Read from $cmd_prompt, not the file: only the prompt block becomes the
+        # command, so only it should widen the grant. Scanning the whole TOML let
+        # an !{...} written in a description or a comment mint a real permission
+        # for a line that never runs. It also ties the grant to the exact text the
+        # conversion below rewrites, so the two can no longer disagree.
+        #
+        # '|| true' because grep exits 1 when a command contains no injection at
+        # all. Under 'pipefail' that becomes the pipeline's status, and this is a
+        # plain assignment, so 'set -e' would abort the run here -- half way
+        # through section 2, with skills and agents already installed and
+        # Antigravity, Codex and OpenCode never reached.
+        #
+        # Whitespace is trimmed because permission matching uses the normalized
+        # command text. Entries are later emitted as a YAML sequence, so commas
+        # remain part of the command instead of being treated as separators.
+        cmd_allowed_tools=$(
+          { printf '%s\n' "$cmd_prompt" | grep -o '!{[^}]*}' || true; } |
+            sed -e 's/^!{//' -e 's/}$//' \
+              -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
+            awk 'NF' | sort -u |
+            sed -e 's/^/Bash(/' -e 's/$/)/'
+        )
+
         # Convert placeholders
         # {{args}} -> $ARGUMENTS
-        # !{cmd} -> !cmd (Claude uses ! for shell injection)
-        cmd_prompt=$(echo "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g')
-        cmd_prompt=$(echo "$cmd_prompt" | sed 's/!{\([^}]*\)}/!\1/g')
+        # !{cmd} -> !`cmd` (Claude wraps injected shell in backticks; a bare
+        #                   !cmd is read as literal prompt text and never runs)
+        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g')
+        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/!{\([^}]*\)}/!`\1`/g')
 
-        cat > "$HOME/.claude/commands/$cmd_basename.md" <<EOF
----
-description: "$escaped_cmd_desc"
----
-$cmd_prompt
-EOF
+        {
+          echo "---"
+          echo "description: \"$escaped_cmd_desc\""
+          if [ -n "$cmd_allowed_tools" ]; then
+            echo "allowed-tools:"
+            while IFS= read -r allowed_tool; do
+              escaped_allowed_tool=$(printf '%s' "$allowed_tool" | escape_yaml_double_quoted)
+              printf '  - "%s"\n' "$escaped_allowed_tool"
+            done <<<"$cmd_allowed_tools"
+          fi
+          echo "---"
+          printf '%s\n' "$cmd_prompt"
+        } >"$HOME/.claude/commands/$cmd_basename.md"
         LINKED_ANY=true
       fi
     done
@@ -607,16 +739,32 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
         agent_dest_dir="$AGY_AGENTS_HOME/$agent_basename"
         mkdir -p "$agent_dest_dir"
 
-        # Extract name and description from frontmatter
-        agent_name=$(grep -E "^name:" "$agent_file" | head -n1 | sed 's/^name:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "$agent_basename")
-        agent_desc=$(grep -E "^description:" "$agent_file" | head -n1 | sed 's/^description:[[:space:]]*//' | sed 's/^["'\'']//;s/["'\'']$//' || echo "AI Agent specialist")
+        # Extract name and description from frontmatter.
+        #
+        # Uses the shared helper rather than grep: the helper is scoped to the
+        # frontmatter block, so a 'name:' line in the agent body cannot win. A
+        # grep pipeline could not supply a default either -- '|| echo' there
+        # tests the exit status of the trailing sed, which succeeds on empty
+        # input, so the fallback never fired and the value silently went empty.
+        agent_name=$(extract_frontmatter_value "$agent_file" "name")
+        agent_desc=$(extract_frontmatter_value "$agent_file" "description")
+        agent_name=${agent_name:-$agent_basename}
+        agent_desc=${agent_desc:-AI Agent specialist}
+
+        escaped_agent_name=$(printf '%s' "$agent_name" | escape_json_string)
+        escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_json_string)
+        # Escaped despite coming from a filename rather than frontmatter: an
+        # agent file whose name contains a quote or backslash would otherwise
+        # emit invalid JSON. Escaping also keeps the value pointing at the real
+        # file, since it decodes back to the name the link below is given.
+        escaped_agent_instructions=$(printf '%s' "$agent_basename.md" | escape_json_string)
 
         # Generate agent.json
         cat >"$agent_dest_dir/agent.json" <<EOF
 {
-  "name": "$agent_name",
-  "description": "$agent_desc",
-  "instructions": "$agent_basename.md"
+  "name": "$escaped_agent_name",
+  "description": "$escaped_agent_desc",
+  "instructions": "$escaped_agent_instructions"
 }
 EOF
         # Link the instructions file

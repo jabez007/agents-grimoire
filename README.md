@@ -39,10 +39,44 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --only=claude              # configure Claude Code and nothing else
 ./setup.sh --only=claude,codex none   # several at once, leaving the soul unchanged
 ./setup.sh --skip=gemini none         # everything except Gemini
+./setup.sh --install-beads none       # explicitly install/update the optional bd CLI
 ```
 
 Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex` and `opencode`.
 Both flags take comma-separated lists and cannot be combined.
+
+### Optional Beads integration
+
+The `strand-weaver` skill can coordinate work in any project that uses
+[Beads](https://github.com/gastownhall/beads). This repository provides the
+machine-level tooling: setup links Strand Weaver into every selected harness,
+and the optional flag below installs the shared `bd` executable once for the
+machine. It does not turn this repository into a Beads project.
+
+Install or update the CLI explicitly with:
+
+```bash
+./setup.sh --install-beads none
+```
+
+You can instead install Beads separately using an upstream-supported method.
+On activation, Strand Weaver verifies `bd version` and `bd where`, then uses
+`bd prime` for instructions that match the installed version. If the current
+project has no active Beads workspace, ordinary work continues without Beads.
+For work likely to span sessions, split into dependent or parallel workstreams,
+or require a durable audit trail, Strand Weaver asks once whether you want to
+adopt Beads. Declining or not answering defaults to continuing without it, and
+the skill does not repeatedly prompt during the same session.
+
+For a target project you intend to adopt, review the side effects before
+authorizing Strand Weaver to run `bd init --non-interactive --quiet`: current
+Beads can create `.beads/`, update agent instructions, install hooks, and create
+a git commit in that target project. The globally linked Strand Weaver skill is the shared
+integration for Claude Code, Codex, Gemini, Antigravity, and OpenCode; this
+setup does not run Beads' separate `bd setup <harness>` recipes in this or other
+projects. Those upstream integrations are optional and outside this repository's
+machine-provisioning contract. Neither the skill nor setup treats a configured
+git or Dolt remote as permission to push.
 
 ### Pruning
 
@@ -163,6 +197,16 @@ Agents and components in this repo are designed to be:
 * Composable across different AI tools (CLI, APIs, local agents)
 * Easily version-controlled and iterated
 * Portable between environments
+
+Verify the installer and Strand Weaver's static and live Beads contracts with:
+
+```bash
+./tests/verify.sh
+```
+
+The live ledger checks run in an isolated temporary git repository and are
+skipped when the optional `bd` CLI is not installed. Installer coverage uses a
+temporary home directory and never performs a package installation.
 
 ## 🧠 Design Principles
 

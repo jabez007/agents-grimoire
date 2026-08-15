@@ -9,14 +9,16 @@
 #   setup.sh disconnect           # remove this repository's soul links
 #   setup.sh --only=claude        # configure only the listed CLIs
 #   setup.sh --skip=gemini none   # configure everything except the listed CLIs
+#   setup.sh --install-beads none # explicitly install/update the optional bd CLI
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode.
 # --only and --skip accept comma-separated lists and cannot be combined.
+# --install-beads explicitly authorizes a global npm install of @beads/bd.
 #
-# Without a terminal (CI, redirected stdin) the script never prompts: Beads
-# installation is skipped and the personality is left unchanged. Pass the
-# personality positionally to configure one unattended. The script itself must
-# be run from a checkout rather than piped to Bash.
+# Without a terminal (CI, redirected stdin) the script never prompts and the
+# personality is left unchanged. Pass the personality positionally to configure
+# one unattended. The script itself must be run from a checkout rather than
+# piped to Bash.
 
 set -euo pipefail
 
@@ -281,6 +283,7 @@ EOF
 ONLY_CLIS=()
 SKIP_CLIS=()
 CLI_LIST_RESULT=()
+INSTALL_BEADS=false
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
 # rather than echoing, so an unknown name can exit the script instead of only
@@ -337,6 +340,10 @@ while [ $# -gt 0 ]; do
     SKIP_CLIS+=("${CLI_LIST_RESULT[@]}")
     shift 2
     ;;
+  --install-beads)
+    INSTALL_BEADS=true
+    shift
+    ;;
   --)
     shift
     while [ $# -gt 0 ]; do
@@ -390,25 +397,52 @@ elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
   echo "Skipping: ${SKIP_CLIS[*]}"
 fi
 
-# --- 1. Check for Prerequisites (Beads/bd) ---
-if ! command -v bd &>/dev/null; then
-  echo "The 'bd' (Beads) CLI is not installed. It is required for the 'strand-weaver' skill."
-  echo "Would you like to install it globally via npm? (Requires sudo if not using nvm)"
+# --- 1. Check Optional Integration (Beads/bd) ---
+#
+# Strand Weaver is one optional skill in the catalog. Setup must not perform a
+# global network install merely because that skill is present. Users who want
+# the convenience can authorize it explicitly with --install-beads.
+verify_beads_cli() {
+  local command_name
 
-  install_beads=""
-  prompt_for install_beads "Install beads? (y/n): " ||
-    echo "  No interactive terminal; assuming 'no'."
+  bd version &>/dev/null || return 1
+  for command_name in where prime ready show update close; do
+    bd "$command_name" --help &>/dev/null || return 1
+  done
+}
 
-  if [[ "$install_beads" =~ ^[Yy]$ ]]; then
-    if npm install -g @beads/bd; then
-      echo "  Successfully installed Beads."
-      echo "  Note: Use 'bd init --contributor' in your project root to begin."
-    else
-      echo "  Error: Failed to install Beads. Please install it manually: https://github.com/gastownhall/beads"
-    fi
-  else
-    echo "  Skipping Beads installation. The 'strand-weaver' skill may not function correctly."
+if [ "$INSTALL_BEADS" = true ]; then
+  if ! command -v npm &>/dev/null; then
+    echo "Error: --install-beads requires npm in PATH." >&2
+    exit 1
   fi
+
+  echo "Installing or updating the optional Beads CLI (explicitly requested)..."
+  if ! npm install -g @beads/bd; then
+    echo "Error: Failed to install Beads. See https://github.com/gastownhall/beads" >&2
+    exit 1
+  fi
+  hash -r
+fi
+
+if command -v bd &>/dev/null; then
+  if verify_beads_cli; then
+    echo "Detected compatible Beads CLI: $(bd version)"
+  elif [ "$INSTALL_BEADS" = true ]; then
+    echo "Error: The requested Beads install completed, but 'bd' is still incompatible or unhealthy in PATH." >&2
+    echo "  Check npm's global bin directory and command resolution, then rerun setup." >&2
+    exit 1
+  else
+    echo "Warning: A 'bd' executable exists but does not provide the commands Strand Weaver requires." >&2
+    echo "  Strand Weaver will refuse activation until Beads is repaired or updated." >&2
+  fi
+elif [ "$INSTALL_BEADS" = true ]; then
+  echo "Error: The requested Beads install completed, but 'bd' is not available in PATH." >&2
+  echo "  Add npm's global bin directory to PATH, then rerun setup." >&2
+  exit 1
+else
+  echo "Optional: Beads is not installed; all other skills will still be configured."
+  echo "  To enable Strand Weaver, rerun with --install-beads or install Beads separately."
 fi
 
 # --- 2. Select Primary Personality ---

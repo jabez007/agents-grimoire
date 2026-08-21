@@ -10,10 +10,12 @@
 #   setup.sh --only=claude        # configure only the listed CLIs
 #   setup.sh --skip=gemini none   # configure everything except the listed CLIs
 #   setup.sh --install-beads none # explicitly install/update the optional bd CLI
+#   setup.sh --install-review-tools none # install supported reviewer tools
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode.
 # --only and --skip accept comma-separated lists and cannot be combined.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
+# --install-review-tools explicitly authorizes isolated user-level tool installs.
 #
 # Without a terminal (CI, redirected stdin) the script never prompts and the
 # personality is left unchanged. Pass the personality positionally to configure
@@ -284,6 +286,7 @@ ONLY_CLIS=()
 SKIP_CLIS=()
 CLI_LIST_RESULT=()
 INSTALL_BEADS=false
+INSTALL_REVIEW_TOOLS=false
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
 # rather than echoing, so an unknown name can exit the script instead of only
@@ -342,6 +345,10 @@ while [ $# -gt 0 ]; do
     ;;
   --install-beads)
     INSTALL_BEADS=true
+    shift
+    ;;
+  --install-review-tools)
+    INSTALL_REVIEW_TOOLS=true
     shift
     ;;
   --)
@@ -443,6 +450,83 @@ elif [ "$INSTALL_BEADS" = true ]; then
 else
   echo "Optional: Beads is not installed; all other skills will still be configured."
   echo "  To enable Strand Weaver, rerun with --install-beads or install Beads separately."
+fi
+
+# --- 1.1 Optional reviewer tools ---
+#
+# These versions make an explicit setup run repeatable. ESLint remains local to
+# each JavaScript project, and golangci-lint keeps its upstream binary install
+# path; installing either globally here would bypass the project's selected
+# version or use an upstream-rejected source build.
+SEMGREP_VERSION="1.174.0"
+RUFF_VERSION="0.16.4"
+BANDIT_VERSION="1.9.4"
+GOVULNCHECK_VERSION="v1.7.0"
+
+verify_python_review_tools() {
+  semgrep --version &>/dev/null &&
+    ruff --version &>/dev/null &&
+    bandit --version &>/dev/null
+}
+
+if [ "$INSTALL_REVIEW_TOOLS" = true ]; then
+  if ! command -v uv &>/dev/null; then
+    echo "Error: --install-review-tools requires uv to install Semgrep, Ruff, and Bandit in isolated environments." >&2
+    echo "  Install uv from https://docs.astral.sh/uv/ and rerun setup." >&2
+    exit 1
+  fi
+
+  REVIEW_TOOL_BIN_DIR="$HOME/.local/bin"
+  REVIEW_TOOL_BIN_WAS_ON_PATH=false
+  case ":$PATH:" in
+  *":$REVIEW_TOOL_BIN_DIR:"*) REVIEW_TOOL_BIN_WAS_ON_PATH=true ;;
+  esac
+  mkdir -p "$REVIEW_TOOL_BIN_DIR"
+
+  echo "Installing supported reviewer tools (explicitly requested)..."
+  for review_package in \
+    "semgrep==$SEMGREP_VERSION" \
+    "ruff==$RUFF_VERSION" \
+    "bandit==$BANDIT_VERSION"; do
+    if ! UV_TOOL_BIN_DIR="$REVIEW_TOOL_BIN_DIR" uv tool install --upgrade "$review_package"; then
+      echo "Error: Failed to install reviewer package '$review_package' with uv." >&2
+      exit 1
+    fi
+  done
+
+  PATH="$REVIEW_TOOL_BIN_DIR:$PATH"
+  export PATH
+  hash -r
+  if ! verify_python_review_tools; then
+    echo "Error: Reviewer package installation completed, but Semgrep, Ruff, or Bandit is not usable from $REVIEW_TOOL_BIN_DIR." >&2
+    exit 1
+  fi
+
+  GOVULNCHECK_INSTALLED=false
+  if command -v go &>/dev/null; then
+    if ! GOBIN="$REVIEW_TOOL_BIN_DIR" go install "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION"; then
+      echo "Error: Failed to install govulncheck with Go." >&2
+      exit 1
+    fi
+    hash -r
+    if ! govulncheck -version &>/dev/null; then
+      echo "Error: govulncheck installation completed, but the command is not usable from $REVIEW_TOOL_BIN_DIR." >&2
+      exit 1
+    fi
+    GOVULNCHECK_INSTALLED=true
+  else
+    echo "  Skipped govulncheck because Go is not installed."
+  fi
+
+  echo "  Installed Semgrep, Ruff, and Bandit into $REVIEW_TOOL_BIN_DIR."
+  if [ "$GOVULNCHECK_INSTALLED" = true ]; then
+    echo "  Installed govulncheck into $REVIEW_TOOL_BIN_DIR."
+  fi
+  echo "  ESLint remains project-local; install it through each JavaScript project's package manager."
+  echo "  Install golangci-lint with its official binary or package-manager method."
+  if [ "$REVIEW_TOOL_BIN_WAS_ON_PATH" = false ]; then
+    echo "  Ensure $REVIEW_TOOL_BIN_DIR is present in PATH for future sessions."
+  fi
 fi
 
 # --- 2. Select Primary Personality ---

@@ -40,6 +40,7 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --only=claude,codex none   # several at once, leaving the soul unchanged
 ./setup.sh --skip=gemini none         # everything except Gemini
 ./setup.sh --install-beads none       # explicitly install/update the optional bd CLI
+./setup.sh --install-review-tools none # install supported reviewer tools
 ```
 
 Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex` and `opencode`.
@@ -77,6 +78,30 @@ setup does not run Beads' separate `bd setup <harness>` recipes in this or other
 projects. Those upstream integrations are optional and outside this repository's
 machine-provisioning contract. Neither the skill nor setup treats a configured
 git or Dolt remote as permission to push.
+
+### Optional reviewer tools
+
+The `paranoid-reviewer` agent prefers checks already configured by each project.
+It does not download tools during a review, and a missing optional tool is reported
+as a coverage gap rather than a defect.
+
+For a shared fallback toolset, install the supported tools explicitly:
+
+```bash
+./setup.sh --install-review-tools none
+```
+
+This option requires [uv](https://docs.astral.sh/uv/). It installs pinned versions
+of Semgrep, Ruff, and Bandit in isolated uv environments, with their commands in
+`~/.local/bin`. When Go is available, it also installs a pinned `govulncheck` there.
+The script verifies each installed command and tells you if `~/.local/bin` is not
+currently in `PATH`.
+
+The option does not install ESLint or golangci-lint. ESLint belongs in each
+JavaScript project's dependencies so its version and plugins match that project.
+Install golangci-lint through its official binary or platform package-manager
+method; its maintainers do not recommend source installation. Project-owned tool
+versions and commands take precedence over this shared fallback toolset.
 
 ### Pruning
 

@@ -41,11 +41,15 @@ SKILLS_DIR="$PROJECT_ROOT/skills"
 SOULS_DIR="$PROJECT_ROOT/souls"
 AGENTS_DIR="$PROJECT_ROOT/agents"
 COMMANDS_DIR="$PROJECT_ROOT/commands"
+CLAUDE_SKILL_POLICY="$PROJECT_ROOT/claude/skill-loading.md"
+CLAUDE_WRAPPER_MARKER='<!-- agents-grimoire: managed Claude instructions -->'
 
-# Where the primary personality is linked, one row per destination: the CLI
+# Where the primary personality is installed, one row per destination: the CLI
 # whose --only/--skip selection governs the row, the label shown in progress
-# output, and the path. Index-matched arrays rather than one delimited string,
-# because a $HOME containing the delimiter would corrupt the mapping.
+# output, and the path. Claude receives a generated import wrapper at its path;
+# the other rows receive direct soul links. Index-matched arrays rather than one
+# delimited string, because a $HOME containing the delimiter would corrupt the
+# mapping.
 #
 # Every consumer below -- linking, disconnecting, and the check that decides
 # whether to offer a disconnect at all -- walks this one table and applies
@@ -92,6 +96,40 @@ is_project_soul_link() {
     [[ "${link_target#"$SOULS_DIR/"}" != */* ]]
 }
 
+is_project_claude_wrapper() {
+  local wrapper_path="$HOME/.claude/CLAUDE.md"
+
+  [ -f "$wrapper_path" ] || return 1
+  grep -Fqx "$CLAUDE_WRAPPER_MARKER" "$wrapper_path"
+}
+
+is_project_soul_config() {
+  local index="$1"
+
+  if [ "${SOUL_CLIS[index]}" = claude ]; then
+    is_project_claude_wrapper || is_project_soul_link "${SOUL_TARGETS[index]}"
+  else
+    is_project_soul_link "${SOUL_TARGETS[index]}"
+  fi
+}
+
+write_claude_wrapper() {
+  local target="$1"
+  local soul_source="${2-}"
+  local wrapper_tmp
+
+  mkdir -p "$(dirname "$target")"
+  wrapper_tmp="$(mktemp "$HOME/.claude/.CLAUDE.md.XXXXXX")"
+  {
+    printf '%s\n\n' "$CLAUDE_WRAPPER_MARKER"
+    if [ -n "$soul_source" ]; then
+      printf '@%s\n' "$soul_source"
+    fi
+    printf '@%s\n' "$CLAUDE_SKILL_POLICY"
+  } >"$wrapper_tmp"
+  mv -v "$wrapper_tmp" "$target"
+}
+
 # Both of these filter on soul_row_enabled, like the linking does: under
 # '--only=claude' a Gemini link is not this run's to report on or to remove.
 # Unfiltered, the menu would offer a disconnect that then deleted links for CLIs
@@ -102,7 +140,7 @@ has_project_soul_links() {
 
   for i in "${!SOUL_TARGETS[@]}"; do
     soul_row_enabled "${SOUL_CLIS[i]}" || continue
-    if is_project_soul_link "${SOUL_TARGETS[i]}"; then
+    if is_project_soul_config "$i"; then
       return 0
     fi
   done
@@ -115,7 +153,7 @@ disconnect_project_souls() {
 
   for i in "${!SOUL_TARGETS[@]}"; do
     soul_row_enabled "${SOUL_CLIS[i]}" || continue
-    if is_project_soul_link "${SOUL_TARGETS[i]}"; then
+    if is_project_soul_config "$i"; then
       rm -v "${SOUL_TARGETS[i]}"
     fi
   done
@@ -538,6 +576,7 @@ for soul_file in "$SOULS_DIR"/*.md; do
 done
 SOUL_ACTION="none"
 SELECTED_SOUL=""
+SOUL_REQUESTED_DISCONNECT=false
 
 if [ ${#AVAILABLE_SOULS[@]} -eq 0 ]; then
   echo "No agent personalities found in $SOULS_DIR."
@@ -555,6 +594,7 @@ if [ $# -gt 0 ]; then
       echo "No personality will be selected."
       ;;
     disconnect | --disconnect-soul)
+      SOUL_REQUESTED_DISCONNECT=true
       if [ "$CAN_DISCONNECT" = true ]; then
         SOUL_ACTION="disconnect"
       else
@@ -616,8 +656,9 @@ else
   fi
 fi
 
-# Link the selected soul into one row of the SOUL_* tables, honouring
-# --only/--skip. Takes the row index.
+# Install the selected soul into one row of the SOUL_* tables, honouring
+# --only/--skip. Takes the row index. Claude gets an import wrapper so its
+# turn-level skill policy stays separate from the shared soul source.
 #
 # The config directory is created only when the link is actually written, so a
 # narrowed run no longer materialises ~/.config/opencode and friends for CLIs
@@ -637,7 +678,11 @@ link_soul_for() {
   if [ -L "$target" ] || [ -f "$target" ]; then
     echo "  Updating existing $label personality link..."
   fi
-  ln -sfv "$SOUL_SRC" "$target"
+  if [ "$cli" = claude ]; then
+    write_claude_wrapper "$target" "$SOUL_SRC"
+  else
+    ln -sfv "$SOUL_SRC" "$target"
+  fi
 }
 
 if [ "$SOUL_ACTION" = "activate" ]; then
@@ -720,6 +765,27 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         LINKED_ANY=true
       fi
     done
+  fi
+
+  # A soul is optional, but the turn-level skill policy is not. An empty regular
+  # CLAUDE.md has no instructions to preserve, so setup can adopt it. Preserve a
+  # non-empty file or an unrelated symlink under the 'none' contract; the user
+  # can add the printed import themselves. Direct soul links from older setup
+  # versions are safe to upgrade because the wrapper imports the same soul.
+  if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
+    CLAUDE_WRAPPER_PATH="$HOME/.claude/CLAUDE.md"
+    if is_project_claude_wrapper; then
+      :
+    elif is_project_soul_link "$CLAUDE_WRAPPER_PATH"; then
+      EXISTING_CLAUDE_SOUL="$(readlink "$CLAUDE_WRAPPER_PATH")"
+      write_claude_wrapper "$CLAUDE_WRAPPER_PATH" "$EXISTING_CLAUDE_SOUL"
+    elif { [ ! -e "$CLAUDE_WRAPPER_PATH" ] && [ ! -L "$CLAUDE_WRAPPER_PATH" ]; } ||
+      { [ -f "$CLAUDE_WRAPPER_PATH" ] && [ ! -L "$CLAUDE_WRAPPER_PATH" ] && [ ! -s "$CLAUDE_WRAPPER_PATH" ]; }; then
+      write_claude_wrapper "$CLAUDE_WRAPPER_PATH"
+    else
+      echo "  Preserving existing Claude instructions: $CLAUDE_WRAPPER_PATH"
+      echo "  Add this import to enable per-turn skill reads: @$CLAUDE_SKILL_POLICY"
+    fi
   fi
 
   # 2.2.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)

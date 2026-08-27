@@ -13,7 +13,7 @@ It serves as a modular system for managing:
 ## Installation
 
 Run the setup script and select a soul, continue without changing the current soul,
-or disconnect existing links to this repository's souls:
+or disconnect existing configuration for this repository's souls:
 
 ```bash
 ./setup.sh
@@ -27,8 +27,9 @@ You can also provide the choice non-interactively:
 ./setup.sh disconnect
 ```
 
-`none` leaves existing soul configuration unchanged. `disconnect` removes only soul
-symlinks that point into this repository; regular files and unrelated symlinks are preserved.
+`none` leaves existing soul configuration unchanged. `disconnect` removes soul
+symlinks that point into this repository and the Claude wrapper that setup generated.
+It preserves unrelated regular files and symlinks.
 
 ### Selecting CLIs
 
@@ -130,6 +131,28 @@ is written whenever a soul is activated, and `--only` / `--skip` never withhold 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
 
+For Claude Code, setup generates `~/.claude/CLAUDE.md` with an `@` import for
+[`claude/skill-loading.md`](claude/skill-loading.md). Soul activation adds a second import
+for the selected soul. The policy tells Claude to read each applicable `SKILL.md` again
+for every user turn. Claude's native loader keeps an invoked skill in the conversation
+instead of reading it again on later turns. The wrapper fixes that lifecycle difference
+without importing every skill body into the startup context. The policy resolves personal,
+project, namespaced plugin, and runtime-provided skills. It classifies skills from Claude
+Code's registered source instead of maintaining a list of bundled skill names. A
+runtime-provided skill has no ordinary `SKILL.md` for the policy to read, so Claude must use
+its native Skill mechanism for that prompt. For an installed plugin, the policy reads the
+active cached copy recorded in
+`~/.claude/plugins/installed_plugins.json`. If an unrelated regular file already occupies
+`~/.claude/CLAUDE.md`, setup adopts it only when it is empty. Setup preserves non-empty
+regular files and unrelated symlinks, then prints the import to add manually. See Claude
+Code's documentation for
+[`CLAUDE.md` imports](https://code.claude.com/docs/en/memory#import-additional-files)
+and the [skill content lifecycle](https://code.claude.com/docs/en/slash-commands#skill-content-lifecycle).
+The [plugin cache reference](https://code.claude.com/docs/en/plugins-reference#plugin-caching-and-file-resolution)
+describes why installed plugin paths come from the cache. The
+[bundled skills reference](https://code.claude.com/docs/en/slash-commands#bundled-skills)
+lists the prompt-based skills included with Claude Code.
+
 ## 🔮 Philosophy
 
 This repository treats AI agents as **composable systems**, not one-off prompts.
@@ -207,6 +230,7 @@ By separating the two, you can swap out an agent's role while keeping its person
 ```bash
 agents-grimoire/
 ├── agents/        # Core agent definitions (personas, specialist roles)
+├── claude/        # Claude-only instructions imported by the generated wrapper
 ├── skills/        # Reusable capabilities (tasks, behaviors)
 ├── commands/      # Slash commands and CLI workflows
 ├── extensions/    # External integrations and tooling

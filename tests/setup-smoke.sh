@@ -9,6 +9,8 @@ trap 'rm -rf "$TEST_ROOT"' EXIT
 FAKE_BIN="$TEST_ROOT/bin"
 FAKE_HOME="$TEST_ROOT/home"
 mkdir -p "$FAKE_BIN" "$FAKE_HOME"
+mkdir -p "$FAKE_HOME/.claude"
+: >"$FAKE_HOME/.claude/CLAUDE.md"
 
 for cli in gemini claude agy codex opencode; do
   ln -s /bin/true "$FAKE_BIN/$cli"
@@ -24,6 +26,15 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 grep -Fq 'Optional: Beads is not installed' "$SETUP_OUTPUT"
 grep -Fq 'Setup complete!' "$SETUP_OUTPUT"
 test ! -e "$FAKE_HOME/.beads"
+CLAUDE_WRAPPER="$FAKE_HOME/.claude/CLAUDE.md"
+test -f "$CLAUDE_WRAPPER"
+test ! -L "$CLAUDE_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed Claude instructions -->' "$CLAUDE_WRAPPER"
+grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
+if grep -Fq "$PROJECT_ROOT/souls/" "$CLAUDE_WRAPPER"; then
+  echo "setup smoke test failed: 'none' selected a Claude soul" >&2
+  exit 1
+fi
 
 EXPECTED_LINKS=(
   "$FAKE_HOME/.claude/skills/strand-weaver"
@@ -44,6 +55,74 @@ for link_path in "${EXPECTED_LINKS[@]}"; do
     exit 1
   }
 done
+
+# Claude needs fresh skill instructions on every turn, but its native skill
+# loader keeps an invoked SKILL.md in the session. Activating a soul therefore
+# replaces the old direct soul link with a small Claude-only import wrapper.
+ln -sfn "$PROJECT_ROOT/souls/trace.md" "$FAKE_HOME/.claude/CLAUDE.md"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude faolan >"$TEST_ROOT/claude-activate.out" 2>&1
+
+test -f "$CLAUDE_WRAPPER"
+test ! -L "$CLAUDE_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed Claude instructions -->' "$CLAUDE_WRAPPER"
+grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
+grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
+grep -Fq 'For a file-backed skill, read' "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq 'same skill earlier in this session' "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq 'plugin-name:skill-name' "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq '~/.claude/plugins/installed_plugins.json' "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq '`installPath`' "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq 'not a same-named marketplace checkout' "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq 'Do not classify a skill by its name' "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq 'runtime-provided skill' "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq 'file that does not exist' "$PROJECT_ROOT/claude/skill-loading.md"
+if grep -Eq '`/[[:alnum:]-]+`' "$PROJECT_ROOT/claude/skill-loading.md"; then
+  echo "setup smoke test failed: Claude skill policy hardcodes bundled skill names" >&2
+  exit 1
+fi
+test "$(readlink "$FAKE_HOME/.agents/AGENTS.md")" = "$PROJECT_ROOT/souls/faolan.md"
+
+# Leaving the soul unchanged must also leave the generated wrapper intact.
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-none.out" 2>&1
+grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
+
+# Disconnect removes the managed wrapper and the shared soul link. It does not
+# treat an unrelated regular CLAUDE.md as project-owned configuration.
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude disconnect >"$TEST_ROOT/claude-disconnect.out" 2>&1
+test ! -e "$CLAUDE_WRAPPER"
+test ! -e "$FAKE_HOME/.agents/AGENTS.md"
+printf '%s\n' '# Personal Claude instructions' >"$CLAUDE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-unmanaged.out" 2>&1
+grep -Fqx '# Personal Claude instructions' "$CLAUDE_WRAPPER"
+grep -Fq "Add this import to enable per-turn skill reads: @$PROJECT_ROOT/claude/skill-loading.md" \
+  "$TEST_ROOT/claude-unmanaged.out"
+
+# An empty symlink may point to a file that another tool owns. Preserve the
+# symlink and its target even though the resolved file is empty.
+EMPTY_CLAUDE_TARGET="$TEST_ROOT/personal-empty-claude.md"
+: >"$EMPTY_CLAUDE_TARGET"
+ln -sfn "$EMPTY_CLAUDE_TARGET" "$CLAUDE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-empty-symlink.out" 2>&1
+test -L "$CLAUDE_WRAPPER"
+test "$(readlink "$CLAUDE_WRAPPER")" = "$EMPTY_CLAUDE_TARGET"
+test ! -s "$EMPTY_CLAUDE_TARGET"
+grep -Fq "Add this import to enable per-turn skill reads: @$PROJECT_ROOT/claude/skill-loading.md" \
+  "$TEST_ROOT/claude-empty-symlink.out"
+
+# Disconnect also recognizes the direct Claude soul links created by older
+# versions of setup.
+ln -sfn "$PROJECT_ROOT/souls/trace.md" "$CLAUDE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude disconnect >"$TEST_ROOT/claude-legacy-disconnect.out" 2>&1
+test ! -e "$CLAUDE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude disconnect >"$TEST_ROOT/claude-empty-disconnect.out" 2>&1
+test ! -e "$CLAUDE_WRAPPER"
 
 # The explicit flag must be the only path that attempts the global npm install.
 if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \

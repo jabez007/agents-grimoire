@@ -35,6 +35,14 @@ if grep -Fq "$PROJECT_ROOT/souls/" "$CLAUDE_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Claude soul" >&2
   exit 1
 fi
+OPENCODE_WRAPPER="$FAKE_HOME/.config/opencode/AGENTS.md"
+test -f "$OPENCODE_WRAPPER"
+test ! -L "$OPENCODE_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed OpenCode instructions -->' "$OPENCODE_WRAPPER"
+if grep -Fq "$PROJECT_ROOT/souls/" "$OPENCODE_WRAPPER"; then
+  echo "setup smoke test failed: 'none' selected an OpenCode soul" >&2
+  exit 1
+fi
 
 EXPECTED_LINKS=(
   "$FAKE_HOME/.claude/skills/strand-weaver"
@@ -123,6 +131,61 @@ test ! -e "$CLAUDE_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude disconnect >"$TEST_ROOT/claude-empty-disconnect.out" 2>&1
 test ! -e "$CLAUDE_WRAPPER"
+
+# OpenCode needs its own global file even without a soul. Otherwise it falls
+# back to ~/.claude/CLAUDE.md and sees Claude-only imports. Setup owns only its
+# marker file and direct links to this repository's souls.
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode disconnect >"$TEST_ROOT/opencode-wrapper-disconnect.out" 2>&1
+test ! -e "$OPENCODE_WRAPPER"
+
+# A Claude-only rerun must not recreate OpenCode configuration.
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-only-none.out" 2>&1
+test ! -e "$OPENCODE_WRAPPER"
+
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/opencode-wrapper-create.out" 2>&1
+test -f "$OPENCODE_WRAPPER"
+test ! -L "$OPENCODE_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed OpenCode instructions -->' "$OPENCODE_WRAPPER"
+
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode faolan >"$TEST_ROOT/opencode-activate.out" 2>&1
+test -L "$OPENCODE_WRAPPER"
+test "$(readlink "$OPENCODE_WRAPPER")" = "$PROJECT_ROOT/souls/faolan.md"
+
+# Leaving the soul unchanged must also leave the direct soul link intact.
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/opencode-none.out" 2>&1
+test -L "$OPENCODE_WRAPPER"
+test "$(readlink "$OPENCODE_WRAPPER")" = "$PROJECT_ROOT/souls/faolan.md"
+
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode disconnect >"$TEST_ROOT/opencode-soul-disconnect.out" 2>&1
+test ! -e "$OPENCODE_WRAPPER"
+
+printf '%s\n' '# Personal OpenCode instructions' >"$OPENCODE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/opencode-unmanaged.out" 2>&1
+grep -Fqx '# Personal OpenCode instructions' "$OPENCODE_WRAPPER"
+
+EMPTY_OPENCODE_TARGET="$TEST_ROOT/personal-empty-opencode.md"
+: >"$EMPTY_OPENCODE_TARGET"
+ln -sfn "$EMPTY_OPENCODE_TARGET" "$OPENCODE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/opencode-empty-symlink.out" 2>&1
+test -L "$OPENCODE_WRAPPER"
+test "$(readlink "$OPENCODE_WRAPPER")" = "$EMPTY_OPENCODE_TARGET"
+test ! -s "$EMPTY_OPENCODE_TARGET"
+
+rm "$OPENCODE_WRAPPER"
+: >"$OPENCODE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/opencode-empty-file.out" 2>&1
+test -f "$OPENCODE_WRAPPER"
+test ! -L "$OPENCODE_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed OpenCode instructions -->' "$OPENCODE_WRAPPER"
 
 # The explicit flag must be the only path that attempts the global npm install.
 if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
@@ -219,6 +282,7 @@ grep -Fq 'machine-level tooling' "$PROJECT_ROOT/README.md"
 grep -Fq 'does not run Beads' "$PROJECT_ROOT/README.md"
 grep -Fq 'bd init --non-interactive --quiet' "$PROJECT_ROOT/README.md"
 grep -Fq './setup.sh --install-review-tools none' "$PROJECT_ROOT/README.md"
+grep -Fq 'compatibility fallback from loading' "$PROJECT_ROOT/README.md"
 if grep -Eq '^bd setup (claude|codex|gemini|opencode)' "$PROJECT_ROOT/README.md"; then
   echo "setup smoke test failed: README still prescribes project-local Beads recipes" >&2
   exit 1

@@ -43,6 +43,7 @@ AGENTS_DIR="$PROJECT_ROOT/agents"
 COMMANDS_DIR="$PROJECT_ROOT/commands"
 CLAUDE_SKILL_POLICY="$PROJECT_ROOT/claude/skill-loading.md"
 CLAUDE_WRAPPER_MARKER='<!-- agents-grimoire: managed Claude instructions -->'
+OPENCODE_WRAPPER_MARKER='<!-- agents-grimoire: managed OpenCode instructions -->'
 
 # Where the primary personality is installed, one row per destination: the CLI
 # whose --only/--skip selection governs the row, the label shown in progress
@@ -103,14 +104,27 @@ is_project_claude_wrapper() {
   grep -Fqx "$CLAUDE_WRAPPER_MARKER" "$wrapper_path"
 }
 
+is_project_opencode_wrapper() {
+  local wrapper_path="$HOME/.config/opencode/AGENTS.md"
+
+  [ -f "$wrapper_path" ] || return 1
+  grep -Fqx "$OPENCODE_WRAPPER_MARKER" "$wrapper_path"
+}
+
 is_project_soul_config() {
   local index="$1"
 
-  if [ "${SOUL_CLIS[index]}" = claude ]; then
-    is_project_claude_wrapper || is_project_soul_link "${SOUL_TARGETS[index]}"
-  else
-    is_project_soul_link "${SOUL_TARGETS[index]}"
-  fi
+  case "${SOUL_CLIS[index]}" in
+    claude)
+      is_project_claude_wrapper || is_project_soul_link "${SOUL_TARGETS[index]}"
+      ;;
+    opencode)
+      is_project_opencode_wrapper || is_project_soul_link "${SOUL_TARGETS[index]}"
+      ;;
+    *)
+      is_project_soul_link "${SOUL_TARGETS[index]}"
+      ;;
+  esac
 }
 
 write_claude_wrapper() {
@@ -127,6 +141,16 @@ write_claude_wrapper() {
     fi
     printf '@%s\n' "$CLAUDE_SKILL_POLICY"
   } >"$wrapper_tmp"
+  mv -v "$wrapper_tmp" "$target"
+}
+
+write_opencode_wrapper() {
+  local target="$1"
+  local wrapper_tmp
+
+  mkdir -p "$(dirname "$target")"
+  wrapper_tmp="$(mktemp "$HOME/.config/opencode/.AGENTS.md.XXXXXX")"
+  printf '%s\n' "$OPENCODE_WRAPPER_MARKER" >"$wrapper_tmp"
   mv -v "$wrapper_tmp" "$target"
 }
 
@@ -1014,6 +1038,22 @@ fi
 if cli_enabled opencode && command -v opencode &>/dev/null; then
   echo "Configuring OpenCode..."
   OPENCODE_HOME="$HOME/.config/opencode"
+
+  # Without its own global instructions file, OpenCode falls back to Claude
+  # Code's ~/.claude/CLAUDE.md and exposes Claude-only imports to its model. A
+  # marker-only wrapper prevents that fallback when no soul is active. Adopt an
+  # absent or empty regular file, but preserve unrelated files and symlinks.
+  if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
+    OPENCODE_WRAPPER_PATH="$OPENCODE_HOME/AGENTS.md"
+    if is_project_opencode_wrapper || is_project_soul_link "$OPENCODE_WRAPPER_PATH"; then
+      :
+    elif { [ ! -e "$OPENCODE_WRAPPER_PATH" ] && [ ! -L "$OPENCODE_WRAPPER_PATH" ]; } ||
+      { [ -f "$OPENCODE_WRAPPER_PATH" ] && [ ! -L "$OPENCODE_WRAPPER_PATH" ] && [ ! -s "$OPENCODE_WRAPPER_PATH" ]; }; then
+      write_opencode_wrapper "$OPENCODE_WRAPPER_PATH"
+    else
+      echo "  Preserving existing OpenCode instructions: $OPENCODE_WRAPPER_PATH"
+    fi
+  fi
 
   # Link Skills to OpenCode's native global discovery path.
   if [ -d "$SKILLS_DIR" ]; then

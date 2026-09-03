@@ -28,8 +28,8 @@ You can also provide the choice non-interactively:
 ```
 
 `none` leaves existing soul configuration unchanged. `disconnect` removes soul
-symlinks that point into this repository and the Claude wrapper that setup generated.
-It preserves unrelated regular files and symlinks.
+symlinks that point into this repository and the Claude and OpenCode wrappers that
+setup generated. It preserves unrelated regular files and symlinks.
 
 ### Selecting CLIs
 
@@ -130,6 +130,13 @@ is written whenever a soul is activated, and `--only` / `--skip` never withhold 
 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
+
+For OpenCode, setup creates a marker-only `~/.config/opencode/AGENTS.md` when no soul
+is active. Having an OpenCode-native global instructions file prevents its Claude Code
+compatibility fallback from loading `~/.claude/CLAUDE.md` and exposing Claude-only
+imports. Setup adopts a missing or empty regular file, preserves unrelated files and
+symlinks, and keeps an existing soul link unchanged on `none`. Selecting a soul replaces
+the wrapper with the usual direct link. `disconnect` removes either managed form.
 
 For Claude Code, setup generates `~/.claude/CLAUDE.md` with an `@` import for
 [`claude/skill-loading.md`](claude/skill-loading.md). Soul activation adds a second import

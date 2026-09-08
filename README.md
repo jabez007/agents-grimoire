@@ -106,12 +106,17 @@ versions and commands take precedence over this shared fallback toolset.
 
 ### Pruning
 
+Cleanup follows `--only` and `--skip` and runs only for installed CLIs selected
+by the current setup run. Antigravity also uses the shared Gemini skill path.
+
 Setup removes links it previously created that no longer have a source — both links
 whose target is gone and links left behind by a rename, which still resolve and would
 otherwise register one source under two names. Only symlinks pointing into this
 repository are considered; regular files and links elsewhere are never touched.
 Generated agent and command files are not pruned, since they cannot be distinguished
 from hand-written ones.
+For a retired Antigravity agent, setup removes its stale instruction link and
+preserves any remaining files, including `agent.json`, for manual cleanup.
 
 The script detects installed CLIs and configures each supported target:
 
@@ -130,6 +135,10 @@ is written whenever a soul is activated, and `--only` / `--skip` never withhold 
 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
+
+When a skill destination is an existing directory or regular file, setup preserves
+it and reports that the skill was not linked. The run ends with a warning summary.
+To install that skill, move the conflicting path aside and rerun setup.
 
 For OpenCode, setup creates a marker-only `~/.config/opencode/AGENTS.md` when no soul
 is active. Having an OpenCode-native global instructions file prevents its Claude Code

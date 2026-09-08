@@ -225,6 +225,23 @@ prune_project_links() {
   return 0
 }
 
+# ln treats an existing real directory as a container, creating a nested link
+# instead of installing the skill. Preserve all non-symlink destinations and
+# report the collision; existing symlinks can still be refreshed normally.
+link_skill() {
+  local source="$1" target="$2"
+
+  if [ -e "$target" ] && [ ! -L "$target" ]; then
+    echo "Warning: Skill not linked; preserving existing path: $target" >&2
+    echo "  Move that path aside and rerun setup to install: $source" >&2
+    SKIPPED_SKILLS=$((SKIPPED_SKILLS + 1))
+    return 0
+  fi
+
+  ln -sfnv "$source" "$target"
+  LINKED_ANY=true
+}
+
 extract_frontmatter_value() {
   local file="$1"
   local key="$2"
@@ -728,6 +745,7 @@ fi
 # TODO: Support project-local .agents/skills discovery for better cross-agent
 # compatibility without explicit per-CLI linking.
 LINKED_ANY=false
+SKIPPED_SKILLS=0
 
 # 2.1 Gemini CLI (Skills & Agents)
 if cli_enabled gemini && command -v gemini &>/dev/null; then
@@ -785,8 +803,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     mkdir -p "$HOME/.claude/skills"
     for skill in "$SKILLS_DIR"/*; do
       if [ -d "$skill" ]; then
-        ln -sfnv "$skill" "$HOME/.claude/skills/$(basename "$skill")"
-        LINKED_ANY=true
+        link_skill "$skill" "$HOME/.claude/skills/$(basename "$skill")"
       fi
     done
   fi
@@ -930,8 +947,7 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
       echo "  Linking skills to: $target"
       for skill in "$SKILLS_DIR"/*; do
         if [ -d "$skill" ]; then
-          ln -sfnv "$skill" "$target/$(basename "$skill")"
-          LINKED_ANY=true
+          link_skill "$skill" "$target/$(basename "$skill")"
         fi
       done
     done
@@ -993,8 +1009,7 @@ if cli_enabled codex && command -v codex &>/dev/null; then
     mkdir -p "$HOME/.agents/skills"
     for skill in "$SKILLS_DIR"/*; do
       if [ -d "$skill" ]; then
-        ln -sfnv "$skill" "$HOME/.agents/skills/$(basename "$skill")"
-        LINKED_ANY=true
+        link_skill "$skill" "$HOME/.agents/skills/$(basename "$skill")"
       fi
     done
   fi
@@ -1061,8 +1076,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
     mkdir -p "$OPENCODE_HOME/skills"
     for skill in "$SKILLS_DIR"/*; do
       if [ -d "$skill" ]; then
-        ln -sfnv "$skill" "$OPENCODE_HOME/skills/$(basename "$skill")"
-        LINKED_ANY=true
+        link_skill "$skill" "$OPENCODE_HOME/skills/$(basename "$skill")"
       fi
     done
   fi
@@ -1128,24 +1142,35 @@ fi
 if [ "$LINKED_ANY" = true ]; then
   echo "Pruning stale links from previous runs..."
 
-  for prune_dir in \
-    "$HOME/.claude/skills" \
-    "$HOME/.agents/skills" \
-    "$HOME/.config/opencode/skills" \
-    "$HOME/.gemini/skills" \
-    "$HOME/.gemini/antigravity/skills" \
-    "$HOME/.gemini/antigravity-cli/skills" \
-    "$HOME/.gemini/commands"; do
-    prune_project_links "$prune_dir"
-  done
+  # Use the same selection and availability checks as installation. Gemini's
+  # shared skill path is also used when Antigravity is configured on its own.
+  if cli_enabled claude && command -v claude &>/dev/null; then
+    prune_project_links "$HOME/.claude/skills"
+  fi
+  if cli_enabled codex && command -v codex &>/dev/null; then
+    prune_project_links "$HOME/.agents/skills"
+  fi
+  if cli_enabled opencode && command -v opencode &>/dev/null; then
+    prune_project_links "$HOME/.config/opencode/skills"
+  fi
+  if cli_enabled gemini && command -v gemini &>/dev/null; then
+    prune_project_links "$HOME/.gemini/skills"
+    prune_project_links "$HOME/.gemini/commands"
+  fi
+  if cli_enabled antigravity && command -v agy &>/dev/null; then
+    prune_project_links "$HOME/.gemini/skills"
+    prune_project_links "$HOME/.gemini/antigravity/skills"
+    prune_project_links "$HOME/.gemini/antigravity-cli/skills"
+  fi
 
-  # Antigravity nests each agent as agents/<name>/<name>.md, where the .md is a
-  # link into this repository. If that link is dangling the whole directory is a
-  # leftover, so drop it along with the agent.json generated beside it.
+  # Antigravity nests instruction links inside agent directories. A stale link
+  # proves ownership of that link only; preserve agent.json and any user files
+  # for manual cleanup, just like generated agents for the other CLIs.
   AGY_PRUNE_HOME="$HOME/.gemini/antigravity/agents"
-  if [ -d "$AGY_PRUNE_HOME" ]; then
+  if cli_enabled antigravity && command -v agy &>/dev/null && [ -d "$AGY_PRUNE_HOME" ]; then
     for agent_dir in "$AGY_PRUNE_HOME"/*; do
       [ -d "$agent_dir" ] || continue
+      [ ! -L "$agent_dir" ] || continue
       agent_link="$agent_dir/$(basename "$agent_dir").md"
       [ -L "$agent_link" ] || continue
 
@@ -1156,7 +1181,11 @@ if [ "$LINKED_ANY" = true ]; then
       esac
 
       if [ ! -e "$agent_link" ]; then
-        rm -rf "$agent_dir" && echo "    pruned (source gone): $agent_dir"
+        rm -f "$agent_link"
+        echo "    pruned (source gone): $agent_link"
+        if ! rmdir "$agent_dir" 2>/dev/null; then
+          echo "    Preserved remaining agent files for manual cleanup: $agent_dir"
+        fi
       fi
     done
   fi
@@ -1176,4 +1205,8 @@ if [ "$LINKED_ANY" = false ]; then
   exit 1
 fi
 
-echo "Setup complete!"
+if [ "$SKIPPED_SKILLS" -gt 0 ]; then
+  echo "Setup complete with warnings: $SKIPPED_SKILLS skill links skipped because existing paths were preserved." >&2
+else
+  echo "Setup complete!"
+fi

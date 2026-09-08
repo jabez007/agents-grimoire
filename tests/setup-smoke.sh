@@ -64,6 +64,101 @@ for link_path in "${EXPECTED_LINKS[@]}"; do
   }
 done
 
+# A dangling instruction link does not establish ownership of its directory.
+# Preserve regular files, hidden files, and unrelated links during pruning.
+RETIRED_AGENT="$FAKE_HOME/.gemini/antigravity/agents/retired-agent"
+EMPTY_AGENT="$FAKE_HOME/.gemini/antigravity/agents/empty-agent"
+mkdir -p "$RETIRED_AGENT" "$EMPTY_AGENT"
+ln -s "$PROJECT_ROOT/agents/retired-agent.md" "$RETIRED_AGENT/retired-agent.md"
+ln -s "$PROJECT_ROOT/agents/empty-agent.md" "$EMPTY_AGENT/empty-agent.md"
+printf '%s\n' '{"personal": true}' >"$RETIRED_AGENT/agent.json"
+printf '%s\n' 'personal notes' >"$RETIRED_AGENT/.notes"
+ln -s "$TEST_ROOT/unrelated-missing-file" "$RETIRED_AGENT/personal-link"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=antigravity none >"$TEST_ROOT/prune-agent.out" 2>&1
+test ! -L "$RETIRED_AGENT/retired-agent.md"
+test ! -d "$EMPTY_AGENT"
+grep -Fqx '{"personal": true}' "$RETIRED_AGENT/agent.json"
+grep -Fqx 'personal notes' "$RETIRED_AGENT/.notes"
+test "$(readlink "$RETIRED_AGENT/personal-link")" = "$TEST_ROOT/unrelated-missing-file"
+grep -Fq "Preserved remaining agent files for manual cleanup: $RETIRED_AGENT" "$TEST_ROOT/prune-agent.out"
+
+# Cleanup must honor both --only and --skip, including Antigravity's alias and
+# its shared Gemini skill path. Unselected stale links must survive.
+STALE_SKILL_DIRS=(
+  "$FAKE_HOME/.claude/skills"
+  "$FAKE_HOME/.agents/skills"
+  "$FAKE_HOME/.config/opencode/skills"
+  "$FAKE_HOME/.gemini/skills"
+  "$FAKE_HOME/.gemini/antigravity/skills"
+  "$FAKE_HOME/.gemini/antigravity-cli/skills"
+)
+for skill_dir in "${STALE_SKILL_DIRS[@]}"; do
+  ln -s "$PROJECT_ROOT/skills/retired-skill" "$skill_dir/retired-skill"
+done
+ln -s "$PROJECT_ROOT/commands/retired-command.toml" "$FAKE_HOME/.gemini/commands/retired-command.toml"
+ln -s "$PROJECT_ROOT/agents/retired-agent.md" "$RETIRED_AGENT/retired-agent.md"
+ln -s "$PROJECT_ROOT/skills/unslop" "$FAKE_HOME/.claude/skills/old-unslop-name"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/prune-only.out" 2>&1
+test ! -L "$FAKE_HOME/.claude/skills/retired-skill"
+test ! -L "$FAKE_HOME/.claude/skills/old-unslop-name"
+for skill_dir in "${STALE_SKILL_DIRS[@]:1}"; do
+  test -L "$skill_dir/retired-skill"
+done
+test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
+test -L "$RETIRED_AGENT/retired-agent.md"
+
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --skip=gemini,antigravity none >"$TEST_ROOT/prune-skip.out" 2>&1
+test ! -L "$FAKE_HOME/.agents/skills/retired-skill"
+test ! -L "$FAKE_HOME/.config/opencode/skills/retired-skill"
+for skill_dir in "${STALE_SKILL_DIRS[@]:3}"; do
+  test -L "$skill_dir/retired-skill"
+done
+test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
+test -L "$RETIRED_AGENT/retired-agent.md"
+
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/prune-agy.out" 2>&1
+for skill_dir in "${STALE_SKILL_DIRS[@]:3}"; do
+  test ! -L "$skill_dir/retired-skill"
+done
+test ! -L "$RETIRED_AGENT/retired-agent.md"
+test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/prune-gemini.out" 2>&1
+test ! -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
+
+# Every direct skill-link destination must preserve real directories and files
+# without nesting a link or claiming an unqualified successful installation.
+for skill_dir in "${STALE_SKILL_DIRS[@]}"; do
+  unlink "$skill_dir/unslop"
+  mkdir "$skill_dir/unslop"
+  printf '%s\n' 'personal skill' >"$skill_dir/unslop/SKILL.md"
+  unlink "$skill_dir/tdd"
+  printf '%s\n' 'personal file' >"$skill_dir/tdd"
+  # Ordinary symlinks must still refresh, including dangling ones.
+  ln -sfn "$TEST_ROOT/missing-old-strand" "$skill_dir/strand-weaver"
+done
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" none >"$TEST_ROOT/skill-collisions.out" 2>&1
+for skill_dir in "${STALE_SKILL_DIRS[@]}"; do
+  test ! -L "$skill_dir/unslop"
+  test ! -e "$skill_dir/unslop/unslop"
+  test ! -L "$skill_dir/unslop/unslop"
+  grep -Fqx 'personal skill' "$skill_dir/unslop/SKILL.md"
+  grep -Fqx 'personal file' "$skill_dir/tdd"
+  grep -Fq "Skill not linked; preserving existing path: $skill_dir/unslop" "$TEST_ROOT/skill-collisions.out"
+  grep -Fq "Skill not linked; preserving existing path: $skill_dir/tdd" "$TEST_ROOT/skill-collisions.out"
+  test "$(readlink "$skill_dir/strand-weaver")" = "$PROJECT_ROOT/skills/strand-weaver"
+done
+grep -Fq 'Setup complete with warnings: 12 skill links skipped' "$TEST_ROOT/skill-collisions.out"
+if grep -Fq 'Setup complete!' "$TEST_ROOT/skill-collisions.out"; then
+  echo "setup smoke test failed: skill collisions reported unqualified success" >&2
+  exit 1
+fi
+
 # Claude needs fresh skill instructions on every turn, but its native skill
 # loader keeps an invoked SKILL.md in the session. Activating a soul therefore
 # replaces the old direct soul link with a small Claude-only import wrapper.

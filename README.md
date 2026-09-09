@@ -104,20 +104,57 @@ Install golangci-lint through its official binary or platform package-manager
 method; its maintainers do not recommend source installation. Project-owned tool
 versions and commands take precedence over this shared fallback toolset.
 
-### Vendored ECC skills
+### Project-owned skills
 
-`api-design` and `deployment-patterns` come from [ECC](https://github.com/affaan-m/ECC).
-Their skill files are kept unmodified. ECC's MIT license notice is retained in
-[licenses/ECC.txt](licenses/ECC.txt), since subtree extraction omits its root license.
+`agent-handoff`, `strand-weaver`, and `incremental-implementation` are maintained
+in this repository rather than updated through Git subtrees.
 
-To update only these two skills, start with a clean working tree and run:
+The local [incremental-implementation skill](skills/incremental-implementation/SKILL.md)
+replaces the former Addy Osmani import with self-contained guidance for staged work.
+Its design draws on Addy's [incremental delivery](https://github.com/addyosmani/agent-skills/blob/main/skills/incremental-implementation/SKILL.md),
+Matt Pocock's [behavior-focused testing](https://github.com/mattpocock/skills/blob/main/skills/engineering/tdd/SKILL.md),
+ECC's [contract verification](https://github.com/affaan-m/ECC/blob/5064474d4d762dc9640234a41617cccb79185cec/skills/contract-first/SKILL.md),
+and pstack's [runtime evidence](https://github.com/cursor/plugins/blob/main/pstack/skills/blast-radius/SKILL.md).
+These are design references, not required companion skills.
+
+### Vendored skill sources and updates
+
+The following collections have MIT notices outside their imported skill directories.
+Those notices are retained separately because subtree extraction omits them.
+
+| Source | Included skills | Retained notice |
+| :--- | :--- | :--- |
+| [Matt Pocock](https://github.com/mattpocock/skills) | `tdd`, `diagnosing-bugs`, `improve-codebase-architecture`, `codebase-design`, `domain-modeling`, `grilling` | [MIT, Matt Pocock](licenses/mattpocock-skills.txt) |
+| [pstack, Lauren Tan](https://github.com/cursor/plugins/tree/main/pstack) | `technical-writing`, `unslop`, `blast-radius` | [MIT, Lauren Tan](licenses/pstack.txt) |
+| [ECC](https://github.com/affaan-m/ECC) | `api-design`, `deployment-patterns` | [MIT, Affaan Mustafa](licenses/ECC.txt) |
+
+The complete import catalog, including other sources, is
+[subtrees.cfg](.devops/scripts/subtrees.cfg). Its entries specify upstream paths
+and update exceptions. ECC's two skill files are kept unmodified.
+
+Start with a clean working tree and choose the source group to update:
 
 ```bash
+# Matt Pocock
+.devops/scripts/subtrees.sh --no-gc \
+  mattpocock-tdd mattpocock-diagnosing-bugs mattpocock-improve-codebase-architecture \
+  mattpocock-codebase-design mattpocock-domain-modeling mattpocock-grilling
+
+# pstack's tracked imports
+.devops/scripts/subtrees.sh --no-gc pstack-technical-writing pstack-unslop
+
+# ECC
 .devops/scripts/subtrees.sh --no-gc ecc-api-design ecc-deployment-patterns
 ```
 
-This creates local subtree commits. Review the imported changes and run
+`blast-radius` is frozen with `skip_update` because its local copy removes
+references to pstack skills that are not included here. Review upstream changes
+and reconcile those references before clearing the flag.
+
+Updates create local subtree commits. Review the imported changes and run
 `./tests/verify.sh` before pushing. `--no-gc` preserves unrelated unreachable Git objects.
+Recheck the upstream license notices when updating; these separately retained
+copies are not refreshed by the subtree script.
 
 ### Pruning
 

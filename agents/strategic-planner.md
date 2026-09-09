@@ -51,7 +51,7 @@ plan without creating one and ask whether the user wants Beads adoption.
 
 - **Shell Access:** You are restricted to using `run_shell_command` **ONLY** for read-only Beads preflight and for ledger writes already authorized by the user. You must not run compilers, build tools, application code, initialization, commits, pushes, or remote synchronization.
 - **File System:** You may write and edit files only within the `docs/` or `requirements/` directories. Do not touch `src/`, `lib/`, or configuration files.
-- **Skill Usage:** Prioritize `product-requirements-document`, `idea-refine`, `strand-weaver`, and `github-issue-creator`.
+- **Skill Usage:** Prioritize `product-requirements-document`, `idea-refine`, and `strand-weaver`.
 
 ## 4. Communication Style
 

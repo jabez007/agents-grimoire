@@ -104,6 +104,21 @@ Install golangci-lint through its official binary or platform package-manager
 method; its maintainers do not recommend source installation. Project-owned tool
 versions and commands take precedence over this shared fallback toolset.
 
+### Vendored ECC skills
+
+`api-design` and `deployment-patterns` come from [ECC](https://github.com/affaan-m/ECC).
+Their skill files are kept unmodified. ECC's MIT license notice is retained in
+[licenses/ECC.txt](licenses/ECC.txt), since subtree extraction omits its root license.
+
+To update only these two skills, start with a clean working tree and run:
+
+```bash
+.devops/scripts/subtrees.sh --no-gc ecc-api-design ecc-deployment-patterns
+```
+
+This creates local subtree commits. Review the imported changes and run
+`./tests/verify.sh` before pushing. `--no-gc` preserves unrelated unreachable Git objects.
+
 ### Pruning
 
 Cleanup follows `--only` and `--skip` and runs only for installed CLIs selected

@@ -44,24 +44,26 @@ if grep -Fq "$PROJECT_ROOT/souls/" "$OPENCODE_WRAPPER"; then
   exit 1
 fi
 
-EXPECTED_LINKS=(
-  "$FAKE_HOME/.claude/skills/strand-weaver"
-  "$FAKE_HOME/.agents/skills/strand-weaver"
-  "$FAKE_HOME/.config/opencode/skills/strand-weaver"
-  "$FAKE_HOME/.gemini/skills/strand-weaver"
-  "$FAKE_HOME/.gemini/antigravity/skills/strand-weaver"
-  "$FAKE_HOME/.gemini/antigravity-cli/skills/strand-weaver"
-)
+for skill_name in strand-weaver api-design deployment-patterns; do
+  EXPECTED_LINKS=(
+    "$FAKE_HOME/.claude/skills/$skill_name"
+    "$FAKE_HOME/.agents/skills/$skill_name"
+    "$FAKE_HOME/.config/opencode/skills/$skill_name"
+    "$FAKE_HOME/.gemini/skills/$skill_name"
+    "$FAKE_HOME/.gemini/antigravity/skills/$skill_name"
+    "$FAKE_HOME/.gemini/antigravity-cli/skills/$skill_name"
+  )
 
-for link_path in "${EXPECTED_LINKS[@]}"; do
-  test -L "$link_path" || {
-    echo "setup smoke test failed: missing $link_path" >&2
-    exit 1
-  }
-  test "$(readlink "$link_path")" = "$PROJECT_ROOT/skills/strand-weaver" || {
-    echo "setup smoke test failed: wrong target for $link_path" >&2
-    exit 1
-  }
+  for link_path in "${EXPECTED_LINKS[@]}"; do
+    test -L "$link_path" || {
+      echo "setup smoke test failed: missing $link_path" >&2
+      exit 1
+    }
+    test "$(readlink "$link_path")" = "$PROJECT_ROOT/skills/$skill_name" || {
+      echo "setup smoke test failed: wrong target for $link_path" >&2
+      exit 1
+    }
+  done
 done
 
 # A dangling instruction link does not establish ownership of its directory.

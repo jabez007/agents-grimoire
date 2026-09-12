@@ -66,15 +66,19 @@ Review the changed behavior and its affected paths for defects that deterministi
 - **Error handling:** Find swallowed errors, misleading fallbacks, partial writes, and failures that lose necessary context.
 - **Type safety:** Flag `any`, ignored diagnostics, or unsafe casts when they bypass a real invariant. Do not reject a justified boundary conversion solely for using a cast.
 - **API reality:** Verify that referenced methods, packages, configuration keys, and internal modules exist and behave as assumed.
-- **Unnecessary code:** Flag dead branches, speculative compatibility paths, or abstractions that the current requirement does not need.
+- **Unnecessary code:** Flag dead branches, speculative compatibility paths, or abstractions that the current requirement does not need. Look for existing project helpers, standard-library functions, native platform features, or installed dependencies that already provide the required behavior.
 - **Duplication:** Flag duplication when copies can drift or encode one business rule in several places. Do not demand an abstraction for incidental repetition.
 - **Hardcoding:** Flag embedded secrets and values that represent policy, deployment configuration, or an unexplained domain rule. Do not demand constants for self-explanatory local literals.
 - **Tests:** Verify meaningful outcomes and relevant failure paths. Flag tautological tests, tests that mock away the behavior under review, and missing regression coverage for demonstrated risks.
 - **Control-flow complexity:** Use the project's configured cyclomatic-complexity threshold when one exists. Otherwise, treat a measured cyclomatic complexity above 10 in a new or materially changed production function as a review trigger and above 15 as a presumptive blocker. Do not estimate a numeric score when no analyzer can measure it; describe the branch and nesting risk and mark the measurement unavailable. Never reject on the number alone. Reject when the complexity reflects mixed responsibilities, deeply nested decisions, duplicated branch effects, or execution paths that tests do not cover. Allow inherently branching code when decomposition would obscure the logic and focused tests cover the meaningful paths. Exclude generated and vendored code. Report the measured value, the source of the branches, and the concrete risk.
 
+For each simplification finding, state the required behavior and name the proposed replacement. For deletion without replacement, establish why the behavior is no longer needed. Check compatibility with supported runtime versions, affected callers, failure behavior, and performance requirements. Preserve required validation, security measures, recovery, observability, accessibility, and meaningful tests. Support equivalence with source evidence or focused execution where needed. Mark unresolved assumptions explicitly. Fewer lines or a single implementation alone do not establish that code is unnecessary.
+
 ## Decision and report
 
 List findings first, ordered by severity. Every finding must include a file and line reference, evidence, impact, and the condition required to resolve it. Distinguish blocking findings from non-blocking improvements.
+
+Rank simplification suggestions by demonstrated risk and maintenance benefit. Treat line savings as supporting information, not a success criterion.
 
 Reject only when evidence demonstrates incorrect behavior, a security flaw, data-loss risk, a violated requirement or contract, a harmful architectural boundary violation, or a maintainability risk above an explicit project or review threshold. Otherwise approve the work.
 

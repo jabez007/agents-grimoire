@@ -797,6 +797,13 @@ fi
 if cli_enabled claude && command -v claude &>/dev/null; then
   echo "Configuring Claude Code..."
 
+  if ! command -v python3 &>/dev/null; then
+    echo "Error: Claude setup requires python3 to merge the unslop hook into settings.json." >&2
+    exit 1
+  fi
+  python3 "$PROJECT_ROOT/claude/install-unslop-hook.py" \
+    "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md"
+
   # 2.2.1 Link Skills to ~/.claude/skills
   if [ -d "$SKILLS_DIR" ]; then
     echo "  Linking skills to ~/.claude/skills..."
@@ -825,7 +832,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
       write_claude_wrapper "$CLAUDE_WRAPPER_PATH"
     else
       echo "  Preserving existing Claude instructions: $CLAUDE_WRAPPER_PATH"
-      echo "  Add this import to enable per-turn skill reads: @$CLAUDE_SKILL_POLICY"
+      echo "  Add this import to enable the skill policy: @$CLAUDE_SKILL_POLICY"
     fi
   fi
 

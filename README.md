@@ -201,25 +201,35 @@ the wrapper with the usual direct link. `disconnect` removes either managed form
 
 For Claude Code, setup generates `~/.claude/CLAUDE.md` with an `@` import for
 [`claude/skill-loading.md`](claude/skill-loading.md). Soul activation adds a second import
-for the selected soul. The policy tells Claude to read each applicable `SKILL.md` again
-for every user turn. Claude's native loader keeps an invoked skill in the conversation
-instead of reading it again on later turns. The wrapper fixes that lifecycle difference
-without importing every skill body into the startup context. The policy resolves personal,
-project, namespaced plugin, and runtime-provided skills. It classifies skills from Claude
-Code's registered source instead of maintaining a list of bundled skill names. A
-runtime-provided skill has no ordinary `SKILL.md` for the policy to read, so Claude must use
-its native Skill mechanism for that prompt. For an installed plugin, the policy reads the
-active cached copy recorded in
-`~/.claude/plugins/installed_plugins.json`. If an unrelated regular file already occupies
-`~/.claude/CLAUDE.md`, setup adopts it only when it is empty. Setup preserves non-empty
-regular files and unrelated symlinks, then prints the import to add manually. See Claude
-Code's documentation for
-[`CLAUDE.md` imports](https://code.claude.com/docs/en/memory#import-additional-files)
-and the [skill content lifecycle](https://code.claude.com/docs/en/slash-commands#skill-content-lifecycle).
-The [plugin cache reference](https://code.claude.com/docs/en/plugins-reference#plugin-caching-and-file-resolution)
-describes why installed plugin paths come from the cache. The
-[bundled skills reference](https://code.claude.com/docs/en/slash-commands#bundled-skills)
-lists the prompt-based skills included with Claude Code.
+for the selected soul. The policy asks Claude to invoke all applicable skills through
+its native Skill tool and apply them together throughout the task.
+
+Claude setup requires Python 3. It merges a `UserPromptSubmit` command hook into
+`~/.claude/settings.json`. The hook reads this checkout's `skills/unslop/SKILL.md`
+on every prompt, so edits to that file take effect on the next prompt. This supplies
+the complete writing rules without relying on Claude to fetch them. The policy also
+requires Claude to review drafted text before sending it or passing it to a write tool.
+Supplying instructions does not guarantee that Claude follows every rule.
+
+Setup preserves other settings and hooks, backs up settings before changes, and
+avoids duplicate hooks on reruns. It replaces only command hooks with the suffix
+`# agents-grimoire: unslop`. Invalid settings cause setup to fail without rewriting
+the settings file. `--only` and `--skip` control hook installation along with the
+other Claude configuration. `disconnect` removes soul configuration only, so the
+unslop hook remains installed. To remove it, delete the marked command hook from
+`~/.claude/settings.json`.
+
+If an unrelated regular file already occupies `~/.claude/CLAUDE.md`, setup adopts
+it only when it is empty. Setup preserves non-empty regular files and unrelated
+symlinks, then prints the policy import to add manually. Replace any condensed
+unslop guidance in personal instructions with that import so the hook supplies the
+current rules. Start a new Claude session after setup to load the changed instructions.
+Skills with `disable-model-invocation: true` remain manual-only.
+
+See Claude Code's documentation for
+[`CLAUDE.md` imports](https://code.claude.com/docs/en/memory#import-additional-files),
+[skill content lifecycle](https://code.claude.com/docs/en/skills#skill-content-lifecycle),
+and [`UserPromptSubmit` hooks](https://code.claude.com/docs/en/hooks#userpromptsubmit).
 
 ## 🔮 Philosophy
 

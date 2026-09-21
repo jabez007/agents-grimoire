@@ -31,6 +31,19 @@ test -f "$CLAUDE_WRAPPER"
 test ! -L "$CLAUDE_WRAPPER"
 grep -Fqx '<!-- agents-grimoire: managed Claude instructions -->' "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
+python3 - "$FAKE_HOME/.claude/settings.json" "$PROJECT_ROOT/skills/unslop/SKILL.md" <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+settings = json.loads(Path(sys.argv[1]).read_text())
+groups = settings["hooks"]["UserPromptSubmit"]
+assert len(groups) == 1
+command = groups[0]["hooks"][0]["command"]
+result = subprocess.run(["sh", "-c", command], capture_output=True, check=True)
+assert result.stdout == Path(sys.argv[2]).read_bytes()
+PY
 if grep -Fq "$PROJECT_ROOT/souls/" "$CLAUDE_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Claude soul" >&2
   exit 1
@@ -161,9 +174,7 @@ if grep -Fq 'Setup complete!' "$TEST_ROOT/skill-collisions.out"; then
   exit 1
 fi
 
-# Claude needs fresh skill instructions on every turn, but its native skill
-# loader keeps an invoked SKILL.md in the session. Activating a soul therefore
-# replaces the old direct soul link with a small Claude-only import wrapper.
+# A Claude soul wrapper imports the native skill policy alongside the soul.
 ln -sfn "$PROJECT_ROOT/souls/trace.md" "$FAKE_HOME/.claude/CLAUDE.md"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude faolan >"$TEST_ROOT/claude-activate.out" 2>&1
@@ -173,19 +184,6 @@ test ! -L "$CLAUDE_WRAPPER"
 grep -Fqx '<!-- agents-grimoire: managed Claude instructions -->' "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
-grep -Fq 'For a file-backed skill, read' "$PROJECT_ROOT/claude/skill-loading.md"
-grep -Fq 'same skill earlier in this session' "$PROJECT_ROOT/claude/skill-loading.md"
-grep -Fq 'plugin-name:skill-name' "$PROJECT_ROOT/claude/skill-loading.md"
-grep -Fq '~/.claude/plugins/installed_plugins.json' "$PROJECT_ROOT/claude/skill-loading.md"
-grep -Fq '`installPath`' "$PROJECT_ROOT/claude/skill-loading.md"
-grep -Fq 'not a same-named marketplace checkout' "$PROJECT_ROOT/claude/skill-loading.md"
-grep -Fq 'Do not classify a skill by its name' "$PROJECT_ROOT/claude/skill-loading.md"
-grep -Fq 'runtime-provided skill' "$PROJECT_ROOT/claude/skill-loading.md"
-grep -Fq 'file that does not exist' "$PROJECT_ROOT/claude/skill-loading.md"
-if grep -Eq '`/[[:alnum:]-]+`' "$PROJECT_ROOT/claude/skill-loading.md"; then
-  echo "setup smoke test failed: Claude skill policy hardcodes bundled skill names" >&2
-  exit 1
-fi
 test "$(readlink "$FAKE_HOME/.agents/AGENTS.md")" = "$PROJECT_ROOT/souls/faolan.md"
 
 # Leaving the soul unchanged must also leave the generated wrapper intact.
@@ -203,7 +201,7 @@ printf '%s\n' '# Personal Claude instructions' >"$CLAUDE_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-unmanaged.out" 2>&1
 grep -Fqx '# Personal Claude instructions' "$CLAUDE_WRAPPER"
-grep -Fq "Add this import to enable per-turn skill reads: @$PROJECT_ROOT/claude/skill-loading.md" \
+grep -Fq "Add this import to enable the skill policy: @$PROJECT_ROOT/claude/skill-loading.md" \
   "$TEST_ROOT/claude-unmanaged.out"
 
 # An empty symlink may point to a file that another tool owns. Preserve the
@@ -216,7 +214,7 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 test -L "$CLAUDE_WRAPPER"
 test "$(readlink "$CLAUDE_WRAPPER")" = "$EMPTY_CLAUDE_TARGET"
 test ! -s "$EMPTY_CLAUDE_TARGET"
-grep -Fq "Add this import to enable per-turn skill reads: @$PROJECT_ROOT/claude/skill-loading.md" \
+grep -Fq "Add this import to enable the skill policy: @$PROJECT_ROOT/claude/skill-loading.md" \
   "$TEST_ROOT/claude-empty-symlink.out"
 
 # Disconnect also recognizes the direct Claude soul links created by older

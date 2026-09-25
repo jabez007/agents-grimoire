@@ -42,6 +42,7 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --skip=gemini none         # everything except Gemini
 ./setup.sh --install-beads none       # explicitly install/update the optional bd CLI
 ./setup.sh --install-review-tools none # install supported reviewer tools
+./setup.sh --install-open-code-review none # install optional OCR delegation CLI
 ```
 
 Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex` and `opencode`.
@@ -103,6 +104,34 @@ JavaScript project's dependencies so its version and plugins match that project.
 Install golangci-lint through its official binary or platform package-manager
 method; its maintainers do not recommend source installation. Project-owned tool
 versions and commands take precedence over this shared fallback toolset.
+
+### Optional Open Code Review delegation
+
+The `paranoid-reviewer` agent can use [Open Code Review](https://github.com/alibaba/open-code-review)
+to select changed files and resolve matching review rules. In
+[delegation mode](https://github.com/alibaba/open-code-review/blob/v1.12.9/pages/src/content/docs/en/integrations/delegate.md),
+the agent performs the review with its existing model. No OCR API key or provider
+configuration is required.
+
+Install the pinned CLI release with:
+
+```bash
+./setup.sh --install-open-code-review none
+```
+
+This option requires npm, Node.js >= 14, and Git >= 2.41. It installs
+`@alibaba-group/open-code-review@1.12.9` globally and verifies that `ocr` resolves
+to Open Code Review and supports `delegate preview` and `delegate rule`.
+Keep npm's global bin directory in `PATH`. The flag is independent of
+`--install-review-tools` and can be combined with it or `--install-beads`.
+Ordinary setup detects an existing OCR installation without installing packages.
+
+The reviewer uses `ocr delegate preview` for the requested Git scope, then
+`ocr delegate rule` for the selected paths. It checks exclusions and performs
+the semantic analysis itself. Project checks and the existing review phases
+still run. Missing or failed OCR commands are reported as coverage gaps.
+Setup does not configure providers, install upstream agent plugins, or create
+project-local OCR configuration.
 
 ### Project-owned skills
 

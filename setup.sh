@@ -11,11 +11,13 @@
 #   setup.sh --skip=gemini none   # configure everything except the listed CLIs
 #   setup.sh --install-beads none # explicitly install/update the optional bd CLI
 #   setup.sh --install-review-tools none # install supported reviewer tools
+#   setup.sh --install-open-code-review none # install optional OCR delegation CLI
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode.
 # --only and --skip accept comma-separated lists and cannot be combined.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
 # --install-review-tools explicitly authorizes isolated user-level tool installs.
+# --install-open-code-review authorizes a global npm install of the pinned OCR CLI.
 #
 # Without a terminal (CI, redirected stdin) the script never prompts and the
 # personality is left unchanged. Pass the personality positionally to configure
@@ -366,6 +368,7 @@ SKIP_CLIS=()
 CLI_LIST_RESULT=()
 INSTALL_BEADS=false
 INSTALL_REVIEW_TOOLS=false
+INSTALL_OPEN_CODE_REVIEW=false
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
 # rather than echoing, so an unknown name can exit the script instead of only
@@ -428,6 +431,10 @@ while [ $# -gt 0 ]; do
     ;;
   --install-review-tools)
     INSTALL_REVIEW_TOOLS=true
+    shift
+    ;;
+  --install-open-code-review)
+    INSTALL_OPEN_CODE_REVIEW=true
     shift
     ;;
   --)
@@ -606,6 +613,64 @@ if [ "$INSTALL_REVIEW_TOOLS" = true ]; then
   if [ "$REVIEW_TOOL_BIN_WAS_ON_PATH" = false ]; then
     echo "  Ensure $REVIEW_TOOL_BIN_DIR is present in PATH for future sessions."
   fi
+fi
+
+# --- 1.2 Optional Open Code Review delegation ---
+OPEN_CODE_REVIEW_VERSION="1.12.9"
+
+verify_ocr_git() {
+  local git_version
+
+  git_version="$(git --version 2>/dev/null)" || return 1
+  [[ "$git_version" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] || return 1
+  (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 41) ))
+}
+
+verify_ocr_cli() {
+  local ocr_version
+
+  ocr_version="$(ocr version 2>/dev/null)" || return 1
+  [[ "$ocr_version" == open-code-review\ v* ]] || return 1
+  ocr delegate preview --help &>/dev/null &&
+    ocr delegate rule --help &>/dev/null
+}
+
+if [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
+  if ! command -v npm &>/dev/null; then
+    echo "Error: --install-open-code-review requires npm in PATH." >&2
+    exit 1
+  fi
+  if ! verify_ocr_git; then
+    echo "Error: Open Code Review requires Git >= 2.41 in PATH." >&2
+    exit 1
+  fi
+
+  echo "Installing Open Code Review $OPEN_CODE_REVIEW_VERSION (explicitly requested)..."
+  if ! npm install -g "@alibaba-group/open-code-review@$OPEN_CODE_REVIEW_VERSION"; then
+    echo "Error: Failed to install Open Code Review. See https://github.com/alibaba/open-code-review" >&2
+    exit 1
+  fi
+  hash -r
+fi
+
+if command -v ocr &>/dev/null; then
+  if verify_ocr_git && verify_ocr_cli; then
+    echo "Detected compatible Open Code Review CLI for delegation: $(ocr version)"
+  elif [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
+    echo "Error: The requested Open Code Review install completed, but 'ocr' is incompatible or unhealthy in PATH." >&2
+    echo "  Check npm's global bin directory, command resolution, and Git >= 2.41, then rerun setup." >&2
+    exit 1
+  else
+    echo "Warning: Open Code Review delegation is unavailable; check 'ocr' capabilities and Git >= 2.41." >&2
+    echo "  The reviewer will continue with its existing checks and semantic review." >&2
+  fi
+elif [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
+  echo "Error: The requested Open Code Review install completed, but 'ocr' is not available in PATH." >&2
+  echo "  Add npm's global bin directory to PATH, then rerun setup." >&2
+  exit 1
+else
+  echo "Optional: Open Code Review is not installed; the reviewer remains available."
+  echo "  To enable delegation, rerun with --install-open-code-review or install OCR separately."
 fi
 
 # --- 2. Select Primary Personality ---

@@ -24,6 +24,7 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" none >"$SETUP_OUTPUT" 2>&1
 
 grep -Fq 'Optional: Beads is not installed' "$SETUP_OUTPUT"
+grep -Fq 'Optional: Open Code Review is not installed' "$SETUP_OUTPUT"
 grep -Fq 'Setup complete!' "$SETUP_OUTPUT"
 test ! -e "$FAKE_HOME/.beads"
 CLAUDE_WRAPPER="$FAKE_HOME/.claude/CLAUDE.md"
@@ -312,6 +313,98 @@ if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   exit 1
 fi
 grep -Fq "'bd' is still incompatible or unhealthy in PATH" "$TEST_ROOT/incompatible.out"
+
+# OCR installation is independent of the other reviewer tools. Stub Git so the
+# prerequisite tests do not depend on the host's installed version.
+cat >"$FAKE_BIN/git" <<'SH'
+#!/usr/bin/env bash
+test "$*" = '--version' || exit 1
+echo "git version ${OCR_TEST_GIT_VERSION:-2.43.0}"
+SH
+chmod +x "$FAKE_BIN/git"
+unlink "$FAKE_BIN/npm"
+ln -s /bin/false "$FAKE_BIN/npm"
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --install-open-code-review none >"$TEST_ROOT/ocr-failed.out" 2>&1; then
+  echo "setup smoke test failed: a failed OCR install reported success" >&2
+  exit 1
+fi
+grep -Fq 'Failed to install Open Code Review' "$TEST_ROOT/ocr-failed.out"
+
+unlink "$FAKE_BIN/npm"
+ln -s /bin/true "$FAKE_BIN/npm"
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --install-open-code-review none >"$TEST_ROOT/ocr-missing.out" 2>&1; then
+  echo "setup smoke test failed: a missing post-install ocr reported success" >&2
+  exit 1
+fi
+grep -Fq "'ocr' is not available in PATH" "$TEST_ROOT/ocr-missing.out"
+
+# Accept only the read-only capability checks. Any provider setup, review, or
+# project initialization command makes this fixture fail.
+cat >"$FAKE_BIN/ocr" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  version) echo "${OCR_TEST_IDENTITY:-open-code-review v1.12.9}" ;;
+  'delegate preview --help') exit 0 ;;
+  'delegate rule --help') exit "${OCR_TEST_RULE_EXIT:-0}" ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$FAKE_BIN/ocr"
+for failure in identity rule; do
+  OCR_TEST_IDENTITY='open-code-review v1.12.9'
+  OCR_TEST_RULE_EXIT=0
+  if [ "$failure" = identity ]; then
+    OCR_TEST_IDENTITY='unrelated optical character recognition tool'
+  else
+    OCR_TEST_RULE_EXIT=1
+  fi
+  export OCR_TEST_IDENTITY OCR_TEST_RULE_EXIT
+  if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+    "$PROJECT_ROOT/setup.sh" --install-open-code-review none >"$TEST_ROOT/ocr-incompatible.out" 2>&1; then
+    echo "setup smoke test failed: incompatible OCR ($failure) reported success" >&2
+    exit 1
+  fi
+  grep -Fq "'ocr' is incompatible or unhealthy in PATH" "$TEST_ROOT/ocr-incompatible.out"
+done
+
+# An incompatible optional installation must not prevent ordinary setup.
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/ocr-warning.out" 2>&1
+grep -Fq 'Warning: Open Code Review delegation is unavailable' "$TEST_ROOT/ocr-warning.out"
+grep -Fq 'Setup complete' "$TEST_ROOT/ocr-warning.out"
+unset OCR_TEST_IDENTITY OCR_TEST_RULE_EXIT
+
+OCR_INSTALL_LOG="$TEST_ROOT/ocr-install.log"
+export OCR_INSTALL_LOG
+unlink "$FAKE_BIN/npm"
+cat >"$FAKE_BIN/npm" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$OCR_INSTALL_LOG"
+test "$*" = 'install -g @alibaba-group/open-code-review@1.12.9'
+SH
+chmod +x "$FAKE_BIN/npm"
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" OCR_TEST_GIT_VERSION=2.40.9 \
+  "$PROJECT_ROOT/setup.sh" --install-open-code-review none >"$TEST_ROOT/ocr-old-git.out" 2>&1; then
+  echo "setup smoke test failed: OCR accepted unsupported Git" >&2
+  exit 1
+fi
+grep -Fq 'requires Git >= 2.41' "$TEST_ROOT/ocr-old-git.out"
+test ! -e "$OCR_INSTALL_LOG"
+
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" OCR_TEST_GIT_VERSION=2.41.0 \
+  "$PROJECT_ROOT/setup.sh" --install-open-code-review --only=opencode none >"$TEST_ROOT/ocr-install.out" 2>&1
+grep -Fxq 'install -g @alibaba-group/open-code-review@1.12.9' "$OCR_INSTALL_LOG"
+test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
+grep -Fq 'Detected compatible Open Code Review CLI for delegation' "$TEST_ROOT/ocr-install.out"
+test ! -e "$FAKE_HOME/.opencodereview"
+unlink "$FAKE_BIN/git"
+unlink "$FAKE_BIN/npm"
+ln -s /bin/false "$FAKE_BIN/npm"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/ocr-detect.out" 2>&1
+grep -Fq 'Setup complete' "$TEST_ROOT/ocr-detect.out"
 
 # Review-tool installation is opt-in, and an explicit failed install must not
 # report success.

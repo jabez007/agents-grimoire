@@ -314,7 +314,7 @@ if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 fi
 grep -Fq "'bd' is still incompatible or unhealthy in PATH" "$TEST_ROOT/incompatible.out"
 
-# OCR installation is independent of the other reviewer tools. Stub Git so the
+# OCR can be installed alone. Stub Git so the
 # prerequisite tests do not depend on the host's installed version.
 cat >"$FAKE_BIN/git" <<'SH'
 #!/usr/bin/env bash
@@ -399,7 +399,6 @@ grep -Fxq 'install -g @alibaba-group/open-code-review@1.12.9' "$OCR_INSTALL_LOG"
 test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
 grep -Fq 'Detected compatible Open Code Review CLI for delegation' "$TEST_ROOT/ocr-install.out"
 test ! -e "$FAKE_HOME/.opencodereview"
-unlink "$FAKE_BIN/git"
 unlink "$FAKE_BIN/npm"
 ln -s /bin/false "$FAKE_BIN/npm"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
@@ -444,9 +443,28 @@ printf '%s\n' \
   'chmod +x "$GOBIN/govulncheck"' >"$FAKE_BIN/go"
 chmod +x "$FAKE_BIN/go"
 
+# The full toolset must report an OCR installation failure too.
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --install-review-tools --only=opencode none >"$TEST_ROOT/review-ocr-failed.out" 2>&1; then
+  echo "setup smoke test failed: the toolset ignored an OCR install failure" >&2
+  exit 1
+fi
+grep -Fq 'Failed to install Open Code Review' "$TEST_ROOT/review-ocr-failed.out"
+
+unlink "$FAKE_BIN/npm"
+cat >"$FAKE_BIN/npm" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$OCR_INSTALL_LOG"
+test "$*" = 'install -g @alibaba-group/open-code-review@1.12.9'
+SH
+chmod +x "$FAKE_BIN/npm"
+: >"$OCR_INSTALL_LOG"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --install-review-tools --only=opencode none >"$TEST_ROOT/review-install.out" 2>&1
 
+grep -Fxq 'install -g @alibaba-group/open-code-review@1.12.9' "$OCR_INSTALL_LOG"
+test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
+grep -Fq 'Detected compatible Open Code Review CLI for delegation' "$TEST_ROOT/review-install.out"
 grep -Fq 'uv tool install --upgrade semgrep==1.174.0' "$REVIEW_INSTALL_LOG"
 grep -Fq 'uv tool install --upgrade ruff==0.16.4' "$REVIEW_INSTALL_LOG"
 grep -Fq 'uv tool install --upgrade bandit==1.9.4' "$REVIEW_INSTALL_LOG"
@@ -457,6 +475,13 @@ test -x "$FAKE_HOME/.local/bin/semgrep"
 test -x "$FAKE_HOME/.local/bin/ruff"
 test -x "$FAKE_HOME/.local/bin/bandit"
 test -x "$FAKE_HOME/.local/bin/govulncheck"
+
+# Combining both flags still installs OCR exactly once.
+: >"$OCR_INSTALL_LOG"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --install-review-tools --install-open-code-review --only=opencode none >"$TEST_ROOT/review-both.out" 2>&1
+test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
+unlink "$FAKE_BIN/git"
 
 PARANOID_REVIEWER="$PROJECT_ROOT/agents/paranoid-reviewer.md"
 grep -Fq 'A failure or unavailable tool in one phase does not prevent later phases' "$PARANOID_REVIEWER"

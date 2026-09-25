@@ -93,11 +93,13 @@ For a shared fallback toolset, install the supported tools explicitly:
 ./setup.sh --install-review-tools none
 ```
 
-This option requires [uv](https://docs.astral.sh/uv/). It installs pinned versions
+This option requires [uv](https://docs.astral.sh/uv/), npm, Node.js >= 14, and Git >= 2.41.
+It installs pinned versions
 of Semgrep, Ruff, and Bandit in isolated uv environments, with their commands in
 `~/.local/bin`. When Go is available, it also installs a pinned `govulncheck` there.
-The script verifies each installed command and tells you if `~/.local/bin` is not
-currently in `PATH`.
+It also installs Open Code Review globally through npm for delegated review with
+the agent's existing model. The script verifies each installed command and tells
+you if `~/.local/bin` is not currently in `PATH`.
 
 The option does not install ESLint or golangci-lint. ESLint belongs in each
 JavaScript project's dependencies so its version and plugins match that project.
@@ -113,7 +115,7 @@ to select changed files and resolve matching review rules. In
 the agent performs the review with its existing model. No OCR API key or provider
 configuration is required.
 
-Install the pinned CLI release with:
+`--install-review-tools` includes the pinned OCR release. To install OCR alone, use:
 
 ```bash
 ./setup.sh --install-open-code-review none
@@ -122,8 +124,8 @@ Install the pinned CLI release with:
 This option requires npm, Node.js >= 14, and Git >= 2.41. It installs
 `@alibaba-group/open-code-review@1.12.9` globally and verifies that `ocr` resolves
 to Open Code Review and supports `delegate preview` and `delegate rule`.
-Keep npm's global bin directory in `PATH`. The flag is independent of
-`--install-review-tools` and can be combined with it or `--install-beads`.
+Keep npm's global bin directory in `PATH`. Both flags can be combined with
+`--install-beads`. Passing both reviewer flags installs OCR once.
 Ordinary setup detects an existing OCR installation without installing packages.
 
 The reviewer uses `ocr delegate preview` for the requested Git scope, then

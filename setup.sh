@@ -16,7 +16,7 @@
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode.
 # --only and --skip accept comma-separated lists and cannot be combined.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
-# --install-review-tools explicitly authorizes isolated user-level tool installs.
+# --install-review-tools authorizes isolated tools and a global npm OCR install.
 # --install-open-code-review authorizes a global npm install of the pinned OCR CLI.
 #
 # Without a terminal (CI, redirected stdin) the script never prompts and the
@@ -431,6 +431,7 @@ while [ $# -gt 0 ]; do
     ;;
   --install-review-tools)
     INSTALL_REVIEW_TOOLS=true
+    INSTALL_OPEN_CODE_REVIEW=true
     shift
     ;;
   --install-open-code-review)
@@ -555,6 +556,26 @@ verify_python_review_tools() {
     bandit --version &>/dev/null
 }
 
+verify_ocr_git() {
+  local git_version
+
+  git_version="$(git --version 2>/dev/null)" || return 1
+  [[ "$git_version" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] || return 1
+  (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 41) ))
+}
+
+# Check OCR prerequisites before installing any part of the reviewer toolset.
+if [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
+  if ! command -v npm &>/dev/null; then
+    echo "Error: Installing Open Code Review requires npm in PATH." >&2
+    exit 1
+  fi
+  if ! verify_ocr_git; then
+    echo "Error: Open Code Review requires Git >= 2.41 in PATH." >&2
+    exit 1
+  fi
+fi
+
 if [ "$INSTALL_REVIEW_TOOLS" = true ]; then
   if ! command -v uv &>/dev/null; then
     echo "Error: --install-review-tools requires uv to install Semgrep, Ruff, and Bandit in isolated environments." >&2
@@ -618,14 +639,6 @@ fi
 # --- 1.2 Optional Open Code Review delegation ---
 OPEN_CODE_REVIEW_VERSION="1.12.9"
 
-verify_ocr_git() {
-  local git_version
-
-  git_version="$(git --version 2>/dev/null)" || return 1
-  [[ "$git_version" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] || return 1
-  (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 41) ))
-}
-
 verify_ocr_cli() {
   local ocr_version
 
@@ -636,15 +649,6 @@ verify_ocr_cli() {
 }
 
 if [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
-  if ! command -v npm &>/dev/null; then
-    echo "Error: --install-open-code-review requires npm in PATH." >&2
-    exit 1
-  fi
-  if ! verify_ocr_git; then
-    echo "Error: Open Code Review requires Git >= 2.41 in PATH." >&2
-    exit 1
-  fi
-
   echo "Installing Open Code Review $OPEN_CODE_REVIEW_VERSION (explicitly requested)..."
   if ! npm install -g "@alibaba-group/open-code-review@$OPEN_CODE_REVIEW_VERSION"; then
     echo "Error: Failed to install Open Code Review. See https://github.com/alibaba/open-code-review" >&2
@@ -670,7 +674,7 @@ elif [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
   exit 1
 else
   echo "Optional: Open Code Review is not installed; the reviewer remains available."
-  echo "  To enable delegation, rerun with --install-open-code-review or install OCR separately."
+  echo "  Install with --install-review-tools, or use --install-open-code-review for OCR alone."
 fi
 
 # --- 2. Select Primary Personality ---

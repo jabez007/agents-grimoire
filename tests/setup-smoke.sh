@@ -158,6 +158,19 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/prune-gemini.out" 2>&1
 test ! -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
 
+# 'gemini skills link' names links after the frontmatter name, which can differ
+# from the directory. Prune keeps those links but still removes stale renames.
+PRD_FRONTMATTER_NAME=$(sed -nE 's/^name:[[:space:]]*//p' \
+  "$PROJECT_ROOT/skills/product-requirements-document/SKILL.md" | head -n1)
+test "$PRD_FRONTMATTER_NAME" != product-requirements-document
+ln -s "$PROJECT_ROOT/skills/product-requirements-document" \
+  "$FAKE_HOME/.gemini/skills/$PRD_FRONTMATTER_NAME"
+ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.gemini/skills/old-tdd-name"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/prune-frontmatter.out" 2>&1
+test -L "$FAKE_HOME/.gemini/skills/$PRD_FRONTMATTER_NAME"
+test ! -L "$FAKE_HOME/.gemini/skills/old-tdd-name"
+
 # Every direct skill-link destination must preserve real directories and files
 # without nesting a link or claiming an unqualified successful installation.
 for skill_dir in "${STALE_SKILL_DIRS[@]}"; do

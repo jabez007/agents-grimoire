@@ -185,6 +185,17 @@ disconnect_project_souls() {
   done
 }
 
+# Succeed when a directory holds a skill whose frontmatter name is the given
+# name. 'gemini skills link' names its links this way, so a link named after
+# the frontmatter is current even when the directory has another name.
+is_skill_named() {
+  local skill_dir="$1"
+  local name="$2"
+
+  [ -f "$skill_dir/SKILL.md" ] &&
+    [ "$(extract_frontmatter_value "$skill_dir/SKILL.md" name)" = "$name" ]
+}
+
 # Remove links this repository placed that no longer correspond to a source.
 #
 # Setup only ever creates links, so a source that is renamed or deleted leaves
@@ -192,10 +203,11 @@ disconnect_project_souls() {
 #
 #   dangling  - the source is gone       (e.g. skills/diagnose was removed)
 #   misnamed  - the source was renamed, so the link name no longer matches the
-#               directory it points at   (e.g. a 'prd' link -> product-requirements-document)
+#               directory it points at   (e.g. an 'old-tdd-name' link -> skills/tdd)
 #
 # A misnamed link still resolves, so it never looks broken; it silently
-# registers the same source twice under two names.
+# registers the same source twice under two names. A link named after the
+# skill's frontmatter name is not misnamed (see is_skill_named).
 #
 # Only symlinks whose target lives inside this repository are considered. A
 # regular file, or a link pointing anywhere else, belongs to someone else and is
@@ -218,7 +230,8 @@ prune_project_links() {
     if [ ! -e "$entry" ]; then
       rm -f "$entry" && echo "    pruned (source gone): $entry"
       pruned=$((pruned + 1))
-    elif [ "$entry_name" != "$(basename "$link_target")" ]; then
+    elif [ "$entry_name" != "$(basename "$link_target")" ] &&
+      ! is_skill_named "$link_target" "$entry_name"; then
       rm -f "$entry" && echo "    pruned (renamed to $(basename "$link_target")): $entry"
       pruned=$((pruned + 1))
     fi

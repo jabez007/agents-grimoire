@@ -503,6 +503,13 @@ if grep -Fqi 'osv' "$PARANOID_REVIEWER"; then
   exit 1
 fi
 
+FORGE_MASTER="$PROJECT_ROOT/agents/forge-master.md"
+grep -Fq 'A task closes only after `paranoid-reviewer` approves it.' "$FORGE_MASTER"
+if grep -Fq 'Close the task only after successful verification' "$FORGE_MASTER"; then
+  echo "setup smoke test failed: forge-master lets executors close their own tasks" >&2
+  exit 1
+fi
+
 grep -Fq 'machine-level tooling' "$PROJECT_ROOT/README.md"
 grep -Fq 'does not run Beads' "$PROJECT_ROOT/README.md"
 grep -Fq 'bd init --non-interactive --quiet' "$PROJECT_ROOT/README.md"

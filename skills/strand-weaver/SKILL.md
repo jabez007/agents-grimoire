@@ -110,6 +110,10 @@ Do not close an issue to make a handoff look tidy. Leave incomplete work open or
 in progress and append a precise note containing the current state, evidence,
 blockers, and next executable step.
 
+When an orchestrator dispatched the task and reserves closing for itself, leave
+it open and append the handoff note instead. The orchestrator closes it after
+the review it requires approves the work.
+
 ## Session handoff
 
 Before ending tracked work:

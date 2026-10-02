@@ -66,7 +66,7 @@ OPENCODE_WRAPPER_MARKER='<!-- agents-grimoire: managed OpenCode instructions -->
 # the first row -- and never from ~/.agents/AGENTS.md, verified with 'codex
 # debug prompt-input', which renders the model-visible prompt offline; a marker
 # in $CODEX_HOME/AGENTS.md appears, the same marker in ~/.agents/AGENTS.md does
-# not. Meanwhile section 2.4 installs Codex skills into ~/.agents/skills, so the
+# not. Meanwhile section 2.1 installs Codex skills into ~/.agents/skills, so the
 # directory is not one CLI's either. Anything that honours the convention picks
 # the file up, so it is not withheld on the strength of which CLIs were named.
 SOUL_CLIS=(codex gemini claude opencode all)
@@ -897,25 +897,111 @@ fi
 LINKED_ANY=false
 SKIPPED_SKILLS=0
 
-# 2.1 Gemini CLI (Skills & Agents)
+# 2.1 Codex CLI
+if cli_enabled codex && command -v codex &>/dev/null; then
+  echo "Configuring Codex CLI..."
+
+  # Link skills to the shared user scope that Codex discovers.
+  if [ -d "$SKILLS_DIR" ]; then
+    echo "  Linking skills to ~/.agents/skills..."
+    mkdir -p "$HOME/.agents/skills"
+    for skill in "$SKILLS_DIR"/*; do
+      if [ -d "$skill" ]; then
+        link_skill "$skill" "$HOME/.agents/skills/$(basename "$skill")"
+      fi
+    done
+  fi
+
+  # Install Agents for Codex (Expects ~/.codex/agents/{name}.toml)
+  if [ -d "$AGENTS_DIR" ]; then
+    echo "  Installing agents to: ~/.codex/agents..."
+    mkdir -p "$HOME/.codex/agents"
+    for agent_file in "$AGENTS_DIR"/*.md; do
+      if [ -f "$agent_file" ]; then
+        agent_basename=$(basename "$agent_file" .md)
+        agent_name=$(extract_frontmatter_value "$agent_file" "name")
+        agent_desc=$(extract_frontmatter_value "$agent_file" "description")
+        agent_prompt=$(normalize_agent_prompt "$agent_file" "codex")
+        agent_name=${agent_name:-$agent_basename}
+        agent_desc=${agent_desc:-AI Agent specialist}
+
+        escaped_name=$(printf '%s' "$agent_name" | escape_toml_basic_string)
+        escaped_desc=$(printf '%s' "$agent_desc" | escape_toml_basic_string)
+        escaped_prompt=$(printf '%s\n' "$agent_prompt" | escape_toml_basic_string)
+
+        cat >"$HOME/.codex/agents/$agent_basename.toml" <<EOF
+name = "$escaped_name"
+description = "$escaped_desc"
+developer_instructions = """
+$escaped_prompt
+"""
+EOF
+        LINKED_ANY=true
+      fi
+    done
+  fi
+
+  if [ -d "$COMMANDS_DIR" ]; then
+    echo "  Skipping direct command install for Codex CLI."
+    echo "  Codex custom commands should be exposed as skills or plugins; ~/.codex/prompts is not used."
+  fi
+fi
+
+# 2.2 Gemini CLI (Skills & Agents)
 if cli_enabled gemini && command -v gemini &>/dev/null; then
   echo "Configuring Gemini CLI..."
 
   # Link Skills
   echo "Linking skills from: $SKILLS_DIR"
-  # 'gemini skills link' asks for security confirmation. Without a terminal on
-  # stdin nothing can answer, and setup hangs. A caller who runs setup without
-  # a terminal has already chosen to link these skills, so pass --consent.
-  gemini_link_args=("$SKILLS_DIR")
-  if [ ! -t 0 ]; then
+  # Gemini also reads ~/.agents/skills, where Codex setup links these skills.
+  # A skill in both places makes Gemini report a conflict on every start, so
+  # link only the skills ~/.agents/skills lacks. A link from an earlier run
+  # for a skill now found there is removed, unless Antigravity setup, which
+  # also links into ~/.gemini/skills, will put the same link back.
+  gemini_skills=()
+  skill_count=0
+  for skill in "$SKILLS_DIR"/*; do
+    [ -f "$skill/SKILL.md" ] || continue
+    skill_count=$((skill_count + 1))
+    skill_name=$(extract_frontmatter_value "$skill/SKILL.md" name)
+    skill_name=${skill_name:-$(basename "$skill")}
+    if ! is_skill_named "$HOME/.agents/skills/$(basename "$skill")" "$skill_name"; then
+      gemini_skills+=("$skill")
+      continue
+    fi
+    echo "  Skipping $skill_name: already in ~/.agents/skills."
+    gemini_skill_link="$HOME/.gemini/skills/$skill_name"
+    if [ -L "$gemini_skill_link" ] && [ "$gemini_skill_link" -ef "$skill" ]; then
+      if [ "$skill_name" = "$(basename "$skill")" ] &&
+        cli_enabled antigravity && command -v agy &>/dev/null; then
+        continue
+      fi
+      rm -f "$gemini_skill_link" && echo "    removed: $gemini_skill_link"
+    fi
+  done
+
+  # 'gemini skills link' asks for security confirmation once per call. Link
+  # the whole directory in one call when no skill was skipped. Without a
+  # terminal on stdin nothing can answer, and setup hangs. A caller who runs
+  # setup without a terminal has already chosen to link these skills, so pass
+  # --consent.
+  gemini_consent=""
+  if [ ! -t 0 ] && [ "${#gemini_skills[@]}" -gt 0 ]; then
     echo "  No terminal on stdin; passing --consent to gemini skills link."
-    gemini_link_args=(--consent "$SKILLS_DIR")
+    gemini_consent=--consent
   fi
-  if gemini skills link "${gemini_link_args[@]}"; then
+  if [ "$skill_count" -gt 0 ] && [ "${#gemini_skills[@]}" -eq "$skill_count" ]; then
+    gemini_skills=("$SKILLS_DIR")
+  fi
+  gemini_link_failed=false
+  for skill in ${gemini_skills[@]+"${gemini_skills[@]}"}; do
+    gemini skills link $gemini_consent "$skill" || gemini_link_failed=true
+  done
+  if [ "$gemini_link_failed" = true ]; then
+    echo "  Warning: Failed to link skills to Gemini."
+  elif [ "${#gemini_skills[@]}" -gt 0 ]; then
     echo "  Successfully linked skills to Gemini."
     LINKED_ANY=true
-  else
-    echo "  Warning: Failed to link skills to Gemini."
   fi
 
   # Link Commands
@@ -951,7 +1037,7 @@ if cli_enabled gemini && command -v gemini &>/dev/null; then
   fi
 fi
 
-# 2.2 Claude Code (Anthropic)
+# 2.3 Claude Code (Anthropic)
 if cli_enabled claude && command -v claude &>/dev/null; then
   echo "Configuring Claude Code..."
 
@@ -962,7 +1048,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   python3 "$PROJECT_ROOT/claude/install-unslop-hook.py" \
     "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md"
 
-  # 2.2.1 Link Skills to ~/.claude/skills
+  # 2.3.1 Link Skills to ~/.claude/skills
   if [ -d "$SKILLS_DIR" ]; then
     echo "  Linking skills to ~/.claude/skills..."
     mkdir -p "$HOME/.claude/skills"
@@ -994,7 +1080,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     fi
   fi
 
-  # 2.2.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
+  # 2.3.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: ~/.claude/agents..."
     mkdir -p "$HOME/.claude/agents"
@@ -1025,7 +1111,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     done
   fi
 
-  # 2.2.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
+  # 2.3.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
   if [ -d "$COMMANDS_DIR" ]; then
     echo "  Installing commands to: ~/.claude/commands..."
     mkdir -p "$HOME/.claude/commands"
@@ -1094,7 +1180,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   fi
 fi
 
-# 2.3 Antigravity CLI (agy)
+# 2.4 Antigravity CLI (agy)
 if cli_enabled antigravity && command -v agy &>/dev/null; then
   echo "Configuring Antigravity CLI (agy)..."
 
@@ -1165,56 +1251,6 @@ EOF
         LINKED_ANY=true
       fi
     done
-  fi
-fi
-
-# 2.4 Codex CLI
-if cli_enabled codex && command -v codex &>/dev/null; then
-  echo "Configuring Codex CLI..."
-
-  # Link skills to the shared user scope that Codex discovers.
-  if [ -d "$SKILLS_DIR" ]; then
-    echo "  Linking skills to ~/.agents/skills..."
-    mkdir -p "$HOME/.agents/skills"
-    for skill in "$SKILLS_DIR"/*; do
-      if [ -d "$skill" ]; then
-        link_skill "$skill" "$HOME/.agents/skills/$(basename "$skill")"
-      fi
-    done
-  fi
-
-  # Install Agents for Codex (Expects ~/.codex/agents/{name}.toml)
-  if [ -d "$AGENTS_DIR" ]; then
-    echo "  Installing agents to: ~/.codex/agents..."
-    mkdir -p "$HOME/.codex/agents"
-    for agent_file in "$AGENTS_DIR"/*.md; do
-      if [ -f "$agent_file" ]; then
-        agent_basename=$(basename "$agent_file" .md)
-        agent_name=$(extract_frontmatter_value "$agent_file" "name")
-        agent_desc=$(extract_frontmatter_value "$agent_file" "description")
-        agent_prompt=$(normalize_agent_prompt "$agent_file" "codex")
-        agent_name=${agent_name:-$agent_basename}
-        agent_desc=${agent_desc:-AI Agent specialist}
-
-        escaped_name=$(printf '%s' "$agent_name" | escape_toml_basic_string)
-        escaped_desc=$(printf '%s' "$agent_desc" | escape_toml_basic_string)
-        escaped_prompt=$(printf '%s\n' "$agent_prompt" | escape_toml_basic_string)
-
-        cat >"$HOME/.codex/agents/$agent_basename.toml" <<EOF
-name = "$escaped_name"
-description = "$escaped_desc"
-developer_instructions = """
-$escaped_prompt
-"""
-EOF
-        LINKED_ANY=true
-      fi
-    done
-  fi
-
-  if [ -d "$COMMANDS_DIR" ]; then
-    echo "  Skipping direct command install for Codex CLI."
-    echo "  Codex custom commands should be exposed as skills or plugins; ~/.codex/prompts is not used."
   fi
 fi
 

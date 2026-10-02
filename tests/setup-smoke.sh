@@ -167,7 +167,7 @@ ln -s "$PROJECT_ROOT/skills/product-requirements-document" \
   "$FAKE_HOME/.gemini/skills/$PRD_FRONTMATTER_NAME"
 ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.gemini/skills/old-tdd-name"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/prune-frontmatter.out" 2>&1
+  "$PROJECT_ROOT/setup.sh" --only=antigravity none >"$TEST_ROOT/prune-frontmatter.out" 2>&1
 test -L "$FAKE_HOME/.gemini/skills/$PRD_FRONTMATTER_NAME"
 test ! -L "$FAKE_HOME/.gemini/skills/old-tdd-name"
 
@@ -508,8 +508,9 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
 unlink "$FAKE_BIN/git"
 
-# Without a terminal on stdin, setup consents to Gemini's skill-link prompt
-# rather than hanging on it.
+# Gemini also reads ~/.agents/skills, so Gemini setup links only the skills
+# missing there. Without a terminal on stdin, it consents to the skill-link
+# prompt rather than hanging on it.
 GEMINI_ARGS_LOG="$TEST_ROOT/gemini-args.log"
 unlink "$FAKE_BIN/gemini"
 cat >"$FAKE_BIN/gemini" <<EOF
@@ -517,9 +518,44 @@ cat >"$FAKE_BIN/gemini" <<EOF
 printf '%s\n' "\$*" >>"$GEMINI_ARGS_LOG"
 EOF
 chmod +x "$FAKE_BIN/gemini"
-HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=gemini none </dev/null >"$TEST_ROOT/gemini-consent.out" 2>&1
-grep -Fqx "skills link --consent $PROJECT_ROOT/skills" "$GEMINI_ARGS_LOG"
+run_gemini_setup() {
+  : >"$GEMINI_ARGS_LOG"
+  HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+    "$PROJECT_ROOT/setup.sh" --only=gemini none </dev/null >"$TEST_ROOT/gemini-$1.out" 2>&1
+}
+
+# The collision test left a personal unslop skill and a plain tdd file in
+# ~/.agents/skills. Neither is this repository's skill, so Gemini links both.
+run_gemini_setup personal
+test "$(cat "$GEMINI_ARGS_LOG")" = "skills link --consent $PROJECT_ROOT/skills/tdd
+skills link --consent $PROJECT_ROOT/skills/unslop"
+rm -r "$FAKE_HOME/.agents/skills/unslop" "$FAKE_HOME/.agents/skills/tdd"
+ln -s "$PROJECT_ROOT/skills/unslop" "$FAKE_HOME/.agents/skills/unslop"
+ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.agents/skills/tdd"
+
+# Every skill is already in ~/.agents/skills: link nothing, and remove the
+# Gemini links an earlier run left for them.
+ln -sfn "$PROJECT_ROOT/skills/product-requirements-document" "$FAKE_HOME/.gemini/skills/prd"
+run_gemini_setup covered
+if grep -Fq 'skills link' "$GEMINI_ARGS_LOG"; then
+  echo "setup smoke test failed: Gemini linked skills already in ~/.agents/skills" >&2
+  exit 1
+fi
+grep -Fq 'Skipping tdd: already in ~/.agents/skills.' "$TEST_ROOT/gemini-covered.out"
+test ! -L "$FAKE_HOME/.gemini/skills/prd"
+test ! -L "$FAKE_HOME/.gemini/skills/tdd"
+
+# One skill missing: link only that skill.
+unlink "$FAKE_HOME/.agents/skills/tdd"
+run_gemini_setup partial
+test "$(cat "$GEMINI_ARGS_LOG")" = "skills link --consent $PROJECT_ROOT/skills/tdd"
+ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.agents/skills/tdd"
+
+# None there: link the whole directory in one call, so one prompt covers all.
+mv "$FAKE_HOME/.agents/skills" "$FAKE_HOME/.agents/skills.aside"
+run_gemini_setup uncovered
+test "$(cat "$GEMINI_ARGS_LOG")" = "skills link --consent $PROJECT_ROOT/skills"
+mv "$FAKE_HOME/.agents/skills.aside" "$FAKE_HOME/.agents/skills"
 rm "$FAKE_BIN/gemini"
 ln -s /bin/true "$FAKE_BIN/gemini"
 

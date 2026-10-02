@@ -220,6 +220,13 @@ Setup links Gemini skills with `gemini skills link`, which asks for security
 confirmation. When stdin is not a terminal, no one can answer that prompt, so setup
 passes `--consent` instead of waiting. Run setup from a terminal to answer it yourself.
 
+Gemini also reads skills from `~/.agents/skills/`. If a skill is in both places, Gemini
+reports a conflict every time it starts. So setup handles Codex first, then links into
+Gemini only the skills that `~/.agents/skills/` doesn't already have. It also removes
+Gemini links that an earlier run made for skills now found there. The exception is a
+link that Antigravity setup would recreate in `~/.gemini/skills/` during the same run,
+which setup leaves in place.
+
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
 

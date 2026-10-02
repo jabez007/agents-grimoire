@@ -70,6 +70,16 @@ if grep -Fq '<!-- soul: ' "$CODEX_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Codex soul" >&2
   exit 1
 fi
+# Gemini CLI and Antigravity share GEMINI.md, which gets the same kind of copy.
+GEMINI_WRAPPER="$FAKE_HOME/.gemini/GEMINI.md"
+test -f "$GEMINI_WRAPPER"
+test ! -L "$GEMINI_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed Gemini instructions -->' "$GEMINI_WRAPPER"
+grep -Fqx '# Authority when instructions disagree' "$GEMINI_WRAPPER"
+if grep -Fq '<!-- soul: ' "$GEMINI_WRAPPER"; then
+  echo "setup smoke test failed: 'none' selected a Gemini soul" >&2
+  exit 1
+fi
 
 OPENCODE_WRAPPER="$FAKE_HOME/.config/opencode/AGENTS.md"
 test -f "$OPENCODE_WRAPPER"
@@ -398,6 +408,54 @@ grep -Fq "Append this file to enable the authority policy: $PROJECT_ROOT/instruc
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=codex none >"$TEST_ROOT/codex-empty-file.out" 2>&1
 grep -Fqx '<!-- agents-grimoire: managed Codex instructions -->' "$CODEX_WRAPPER"
+
+# A Gemini soul goes into GEMINI.md the same way. An Antigravity-only run
+# refreshes the copies but keeps the recorded soul, since the soul belongs to
+# the Gemini row.
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=gemini faolan >"$TEST_ROOT/gemini-activate.out" 2>&1
+test ! -L "$GEMINI_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$GEMINI_WRAPPER"
+grep -Fqx "$(head -n 1 "$PROJECT_ROOT/souls/faolan.md")" "$GEMINI_WRAPPER"
+grep -Fqx '# Authority when instructions disagree' "$GEMINI_WRAPPER"
+
+printf '%s\n' '# stale line' >>"$GEMINI_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy trace >"$TEST_ROOT/gemini-agy-refresh.out" 2>&1
+if grep -Fq '# stale line' "$GEMINI_WRAPPER"; then
+  echo "setup smoke test failed: Antigravity left a stale Gemini wrapper" >&2
+  exit 1
+fi
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$GEMINI_WRAPPER"
+
+ln -sfn "$PROJECT_ROOT/souls/trace.md" "$GEMINI_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/gemini-legacy.out" 2>&1
+test ! -L "$GEMINI_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/trace.md -->" "$GEMINI_WRAPPER"
+
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=gemini disconnect >"$TEST_ROOT/gemini-disconnect.out" 2>&1
+test ! -e "$GEMINI_WRAPPER"
+
+printf '%s\n' '# Personal Gemini instructions' >"$GEMINI_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/gemini-unmanaged.out" 2>&1
+test "$(cat "$GEMINI_WRAPPER")" = '# Personal Gemini instructions'
+grep -Fq "Append this file to enable the authority policy: $PROJECT_ROOT/instructions/authority.md" \
+  "$TEST_ROOT/gemini-unmanaged.out"
+rm "$GEMINI_WRAPPER"
+
+# Antigravity truncates a rule file past 24,000 bytes, which would cut the
+# authority policy off the end of GEMINI.md. Keep every soul's wrapper well
+# under that.
+for soul_file in "$PROJECT_ROOT"/souls/*.md; do
+  wrapper_bytes=$(($(wc -c <"$soul_file") + $(wc -c <"$PROJECT_ROOT/instructions/authority.md") + 1000))
+  if [ "$wrapper_bytes" -gt 24000 ]; then
+    echo "setup smoke test failed: the Gemini wrapper for $soul_file would exceed 24,000 bytes" >&2
+    exit 1
+  fi
+done
 
 # The explicit flag must be the only path that attempts the global npm install.
 if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \

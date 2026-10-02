@@ -51,6 +51,26 @@ if grep -Fq "$PROJECT_ROOT/souls/" "$CLAUDE_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Claude soul" >&2
   exit 1
 fi
+# OpenCode loads the authority policy from opencode.json, and Codex gets a
+# generated copy because it can't import files.
+python3 - "$FAKE_HOME/.config/opencode/opencode.json" "$PROJECT_ROOT/instructions/authority.md" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+config = json.loads(Path(sys.argv[1]).read_text())
+assert config["instructions"] == [sys.argv[2]], config
+PY
+CODEX_WRAPPER="$FAKE_HOME/.codex/AGENTS.md"
+test -f "$CODEX_WRAPPER"
+test ! -L "$CODEX_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed Codex instructions -->' "$CODEX_WRAPPER"
+grep -Fqx '# Authority when instructions disagree' "$CODEX_WRAPPER"
+if grep -Fq '<!-- soul: ' "$CODEX_WRAPPER"; then
+  echo "setup smoke test failed: 'none' selected a Codex soul" >&2
+  exit 1
+fi
+
 OPENCODE_WRAPPER="$FAKE_HOME/.config/opencode/AGENTS.md"
 test -f "$OPENCODE_WRAPPER"
 test ! -L "$OPENCODE_WRAPPER"
@@ -336,6 +356,49 @@ test -f "$OPENCODE_WRAPPER"
 test ! -L "$OPENCODE_WRAPPER"
 grep -Fqx '<!-- agents-grimoire: managed OpenCode instructions -->' "$OPENCODE_WRAPPER"
 
+# A Codex soul is copied into the wrapper ahead of the authority policy, and the
+# wrapper records the soul so later runs can regenerate stale copies.
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex faolan >"$TEST_ROOT/codex-activate.out" 2>&1
+test -f "$CODEX_WRAPPER"
+test ! -L "$CODEX_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$CODEX_WRAPPER"
+grep -Fqx "$(head -n 1 "$PROJECT_ROOT/souls/faolan.md")" "$CODEX_WRAPPER"
+grep -Fqx '# Authority when instructions disagree' "$CODEX_WRAPPER"
+test "$(readlink "$FAKE_HOME/.agents/AGENTS.md")" = "$PROJECT_ROOT/souls/faolan.md"
+
+printf '%s\n' '# stale line' >>"$CODEX_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex none >"$TEST_ROOT/codex-regenerate.out" 2>&1
+if grep -Fq '# stale line' "$CODEX_WRAPPER"; then
+  echo "setup smoke test failed: 'none' left a stale Codex wrapper" >&2
+  exit 1
+fi
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$CODEX_WRAPPER"
+
+# A direct soul link from an older setup becomes a wrapper with the same soul.
+ln -sfn "$PROJECT_ROOT/souls/trace.md" "$CODEX_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex none >"$TEST_ROOT/codex-legacy.out" 2>&1
+test ! -L "$CODEX_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/trace.md -->" "$CODEX_WRAPPER"
+
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex disconnect >"$TEST_ROOT/codex-disconnect.out" 2>&1
+test ! -e "$CODEX_WRAPPER"
+
+printf '%s\n' '# Personal Codex instructions' >"$CODEX_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex none >"$TEST_ROOT/codex-unmanaged.out" 2>&1
+test "$(cat "$CODEX_WRAPPER")" = '# Personal Codex instructions'
+grep -Fq "Append this file to enable the authority policy: $PROJECT_ROOT/instructions/authority.md" \
+  "$TEST_ROOT/codex-unmanaged.out"
+
+: >"$CODEX_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex none >"$TEST_ROOT/codex-empty-file.out" 2>&1
+grep -Fqx '<!-- agents-grimoire: managed Codex instructions -->' "$CODEX_WRAPPER"
+
 # The explicit flag must be the only path that attempts the global npm install.
 if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --install-beads none >"$TEST_ROOT/install.out" 2>&1; then
@@ -596,7 +659,11 @@ grep -Fq 'A failure or unavailable tool in one phase does not prevent later phas
 grep -Fq 'measured cyclomatic complexity above 10' "$PARANOID_REVIEWER"
 grep -Fq 'A blocking finding needs at least step 3.' "$PARANOID_REVIEWER"
 grep -Fq 'Report anything below step 4 as unproven' "$PARANOID_REVIEWER"
-grep -Fq "Claude Code's built-in \`/code-review\` command is not it." "$PROJECT_ROOT/claude/skill-loading.md"
+grep -Fq "a CLI's built-in \`/code-review\` command is not it." "$PROJECT_ROOT/instructions/authority.md"
+if grep -Fq 'code-review' "$PROJECT_ROOT/claude/skill-loading.md"; then
+  echo "setup smoke test failed: the tdd note is still Claude-only" >&2
+  exit 1
+fi
 if grep -Fqi 'osv' "$PARANOID_REVIEWER"; then
   echo "setup smoke test failed: paranoid-reviewer still depends on OSV" >&2
   exit 1

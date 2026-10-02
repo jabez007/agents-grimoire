@@ -22,6 +22,14 @@ and one who invokes `technical-architect` has asked for `ARCHITECTURE.md` and
 its ADRs. Loading a skill or dispatching an agent on your own initiative grants
 nothing.
 
+## Missing skills
+
+The `tdd` skill defers refactoring to a `code-review` skill. That skill isn't
+installed, and a CLI's built-in `/code-review` command is not it. Read the
+reference as the review stage. Under `forge-master`, that is
+`paranoid-reviewer`. Otherwise, refactor in a separate pass after the tests
+pass.
+
 ## Pausing
 
 Stop and ask only when:

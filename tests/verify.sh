@@ -11,5 +11,6 @@ bash -n "$PROJECT_ROOT/tests/setup-smoke.sh"
 "$PROJECT_ROOT/tests/strand-weaver-smoke.sh"
 "$PROJECT_ROOT/tests/setup-smoke.sh"
 python3 "$PROJECT_ROOT/tests/claude-hook-smoke.py"
+python3 "$PROJECT_ROOT/tests/opencode-instructions-smoke.py"
 
 echo "verification: passed"

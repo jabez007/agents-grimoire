@@ -28,8 +28,8 @@ You can also provide the choice non-interactively:
 ```
 
 `none` leaves existing soul configuration unchanged. `disconnect` removes soul
-symlinks that point into this repository and the Claude and OpenCode wrappers that
-setup generated. It preserves unrelated regular files and symlinks.
+symlinks that point into this repository and the Claude, Codex, and OpenCode wrappers
+that setup generated. It preserves unrelated regular files and symlinks.
 
 ### Selecting CLIs
 
@@ -264,8 +264,19 @@ its native Skill tool and apply them together throughout the task.
 The wrapper also imports [`instructions/authority.md`](instructions/authority.md). The
 skills here disagree about when to create files and when to stop for the user, and that
 file settles those cases ahead of any skill. Setup appends the import to a managed
-wrapper from an earlier version. Other CLIs don't load it yet. `forge-master` passes its
-subagent rules to every executor it dispatches.
+wrapper from an earlier version. `forge-master` passes its subagent rules to every
+executor it dispatches.
+
+OpenCode loads the same file through the `instructions` list in
+`~/.config/opencode/opencode.json`. Setup adds the path with Python 3, keeps your other
+settings, and backs up the file before changing it. It leaves an `opencode.jsonc` or an
+unparseable file alone and prints the path to add yourself.
+
+Codex can't import files, so setup generates `~/.codex/AGENTS.md` with copies of the
+selected soul and the authority policy. Comment lines in the file record both sources.
+Each `none` run regenerates the copies, so rerun setup after editing either source.
+Setup upgrades a direct soul link from an earlier version, adopts a missing or empty
+file, and preserves anything else. Gemini CLI and Antigravity don't load the policy yet.
 
 Claude setup requires Python 3. It merges a `UserPromptSubmit` command hook into
 `~/.claude/settings.json`. The hook reads this checkout's `skills/unslop/SKILL.md`
@@ -372,6 +383,8 @@ By separating the two, you can swap out an agent's role while keeping its person
 agents-grimoire/
 ├── agents/        # Core agent definitions (personas, specialist roles)
 ├── claude/        # Claude-only instructions imported by the generated wrapper
+├── instructions/  # Cross-CLI rules, such as the authority policy
+├── opencode/      # OpenCode config installer
 ├── skills/        # Reusable capabilities (tasks, behaviors)
 ├── commands/      # Slash commands and CLI workflows
 ├── extensions/    # External integrations and tooling

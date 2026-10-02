@@ -261,6 +261,12 @@ For Claude Code, setup generates `~/.claude/CLAUDE.md` with an `@` import for
 for the selected soul. The policy asks Claude to invoke all applicable skills through
 its native Skill tool and apply them together throughout the task.
 
+The wrapper also imports [`instructions/authority.md`](instructions/authority.md). The
+skills here disagree about when to create files and when to stop for the user, and that
+file settles those cases ahead of any skill. Setup appends the import to a managed
+wrapper from an earlier version. Other CLIs don't load it yet. `forge-master` passes its
+subagent rules to every executor it dispatches.
+
 Claude setup requires Python 3. It merges a `UserPromptSubmit` command hook into
 `~/.claude/settings.json`. The hook reads this checkout's `skills/unslop/SKILL.md`
 on every prompt, so edits to that file take effect on the next prompt. This supplies

@@ -50,6 +50,7 @@ Whenever you are invoked or awaken to manage the project, you must follow this l
 
 - Select a batch of `ready` tasks that can be executed independently.
 - Determine the correct specialized sub-agent for each task based on domain (e.g., frontend tasks go to `vue-artisan`, backend Go tasks go to `pragmatic-gopher`).
+- Settle what each sub-agent would otherwise have to ask the user: the test seams, any files it may create beyond the task's code, tests, and docs, and whether it may commit. Take the seams from the task's acceptance criteria. If the ledger and plan don't settle these, ask the user before dispatching, with every open question in one message.
 
 ### 3. Dispatch Work (The Handoff)
 
@@ -59,6 +60,7 @@ Whenever you are invoked or awaken to manage the project, you must follow this l
   2. Perform their work (enforcing TDD or other required skills).
   3. Leave the task open. When the work is ready for review, append a handoff note without replacing the description. The note names the changed files, the checks run with their results, and anything left unverified. If the work is blocked instead, the note states the blocker.
   4. If parallelism is required, provide explicit commands to the sub-agent to provision a Git worktree at `.worktrees/task-<id>` using branch `agent/<agent-name>/task-<id>`, and instruct them to perform all work within that directory.
+  5. Work without reaching the user. Give it the answers settled in step 2: the test seams, which extra files it may create, and whether it may commit. These count as the user's answers, so seams named here are confirmed seams under `tdd`. It gets no authority beyond what the dispatch grants. When a skill still calls for the user's answer, it takes the option that changes the least if that is cheap to reverse, and records it in the handoff note as an unconfirmed assumption. Otherwise it stops and reports the question as the blocker.
 
 ### 4. Wait for Results
 

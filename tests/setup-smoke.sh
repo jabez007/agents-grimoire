@@ -32,6 +32,8 @@ test -f "$CLAUDE_WRAPPER"
 test ! -L "$CLAUDE_WRAPPER"
 grep -Fqx '<!-- agents-grimoire: managed Claude instructions -->' "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
+grep -Fqx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER"
+test -f "$PROJECT_ROOT/instructions/authority.md"
 python3 - "$FAKE_HOME/.claude/settings.json" "$PROJECT_ROOT/skills/unslop/SKILL.md" <<'PY'
 import json
 from pathlib import Path
@@ -220,11 +222,25 @@ test ! -L "$CLAUDE_WRAPPER"
 grep -Fqx '<!-- agents-grimoire: managed Claude instructions -->' "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
+grep -Fqx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER"
 test "$(readlink "$FAKE_HOME/.agents/AGENTS.md")" = "$PROJECT_ROOT/souls/faolan.md"
 
 # Leaving the soul unchanged must also leave the generated wrapper intact.
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-none.out" 2>&1
+grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
+
+# A wrapper from an older setup gains the authority import once, and keeps
+# its other lines.
+grep -Fvx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER" >"$TEST_ROOT/old-wrapper"
+printf '%s\n' '# added by hand' >>"$TEST_ROOT/old-wrapper"
+cp "$TEST_ROOT/old-wrapper" "$CLAUDE_WRAPPER"
+for run in 1 2; do
+  HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+    "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-upgrade-$run.out" 2>&1
+done
+test "$(grep -Fcx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER")" -eq 1
+grep -Fqx '# added by hand' "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
 
 # Disconnect removes the managed wrapper and the shared soul link. It does not
@@ -238,6 +254,8 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-unmanaged.out" 2>&1
 grep -Fqx '# Personal Claude instructions' "$CLAUDE_WRAPPER"
 grep -Fq "Add this import to enable the skill policy: @$PROJECT_ROOT/claude/skill-loading.md" \
+  "$TEST_ROOT/claude-unmanaged.out"
+grep -Fq "Add this import to enable the authority policy: @$PROJECT_ROOT/instructions/authority.md" \
   "$TEST_ROOT/claude-unmanaged.out"
 
 # An empty symlink may point to a file that another tool owns. Preserve the
@@ -583,6 +601,7 @@ fi
 
 FORGE_MASTER="$PROJECT_ROOT/agents/forge-master.md"
 grep -Fq 'A task closes only after `paranoid-reviewer` approves it.' "$FORGE_MASTER"
+grep -Fq 'seams named here are confirmed seams under `tdd`' "$FORGE_MASTER"
 if grep -Fq 'Close the task only after successful verification' "$FORGE_MASTER"; then
   echo "setup smoke test failed: forge-master lets executors close their own tasks" >&2
   exit 1

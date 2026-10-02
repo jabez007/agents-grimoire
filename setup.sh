@@ -44,6 +44,7 @@ SOULS_DIR="$PROJECT_ROOT/souls"
 AGENTS_DIR="$PROJECT_ROOT/agents"
 COMMANDS_DIR="$PROJECT_ROOT/commands"
 CLAUDE_SKILL_POLICY="$PROJECT_ROOT/claude/skill-loading.md"
+AUTHORITY_POLICY="$PROJECT_ROOT/instructions/authority.md"
 CLAUDE_WRAPPER_MARKER='<!-- agents-grimoire: managed Claude instructions -->'
 OPENCODE_WRAPPER_MARKER='<!-- agents-grimoire: managed OpenCode instructions -->'
 
@@ -142,6 +143,7 @@ write_claude_wrapper() {
       printf '@%s\n' "$soul_source"
     fi
     printf '@%s\n' "$CLAUDE_SKILL_POLICY"
+    printf '@%s\n' "$AUTHORITY_POLICY"
   } >"$wrapper_tmp"
   mv -v "$wrapper_tmp" "$target"
 }
@@ -1071,7 +1073,12 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
     CLAUDE_WRAPPER_PATH="$HOME/.claude/CLAUDE.md"
     if is_project_claude_wrapper; then
-      :
+      # Wrappers from older setup versions predate the authority policy.
+      # Append its import rather than rewriting, which keeps any added lines.
+      if ! grep -Fqx "@$AUTHORITY_POLICY" "$CLAUDE_WRAPPER_PATH"; then
+        printf '@%s\n' "$AUTHORITY_POLICY" >>"$CLAUDE_WRAPPER_PATH"
+        echo "  Added the authority policy import to $CLAUDE_WRAPPER_PATH"
+      fi
     elif is_project_soul_link "$CLAUDE_WRAPPER_PATH"; then
       EXISTING_CLAUDE_SOUL="$(readlink "$CLAUDE_WRAPPER_PATH")"
       write_claude_wrapper "$CLAUDE_WRAPPER_PATH" "$EXISTING_CLAUDE_SOUL"
@@ -1081,6 +1088,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     else
       echo "  Preserving existing Claude instructions: $CLAUDE_WRAPPER_PATH"
       echo "  Add this import to enable the skill policy: @$CLAUDE_SKILL_POLICY"
+      echo "  Add this import to enable the authority policy: @$AUTHORITY_POLICY"
     fi
   fi
 

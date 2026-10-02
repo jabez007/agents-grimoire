@@ -605,6 +605,17 @@ fi
 FORGE_MASTER="$PROJECT_ROOT/agents/forge-master.md"
 grep -Fq 'A task closes only after `paranoid-reviewer` approves it.' "$FORGE_MASTER"
 grep -Fq 'seams named here are confirmed seams under `tdd`' "$FORGE_MASTER"
+
+# Tasks without a stack specialist go to journeyman, which can't dispatch.
+grep -Fq 'Send everything else to `journeyman`' "$FORGE_MASTER"
+grep -Fqx 'disallowedTools: Agent' "$FAKE_HOME/.claude/agents/journeyman.md"
+for retired in api-guardian chaos-specialist platform-nomad; do
+  test ! -e "$PROJECT_ROOT/agents/$retired.md"
+  if grep -Fq "$retired" "$FORGE_MASTER"; then
+    echo "setup smoke test failed: forge-master still dispatches $retired" >&2
+    exit 1
+  fi
+done
 if grep -Fq 'Close the task only after successful verification' "$FORGE_MASTER"; then
   echo "setup smoke test failed: forge-master lets executors close their own tasks" >&2
   exit 1

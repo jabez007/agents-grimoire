@@ -7,6 +7,8 @@ tools:
   - list_directory
   - grep_search
   - glob
+  - replace
+  - write_file
   - ask_user
   - activate_skill
   - save_memory

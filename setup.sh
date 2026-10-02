@@ -259,6 +259,74 @@ extract_frontmatter_value() {
   ' "$file"
 }
 
+# Print the items of a frontmatter block list ('key:' followed by '  - item'
+# lines), one per line. Agent manifests write their tools this way.
+extract_frontmatter_list() {
+  local file="$1"
+  local key="$2"
+
+  awk -v key="$key" '
+    /^---$/ { section++; next }
+    section != 1 { next }
+    $0 ~ ("^" key ":[[:space:]]*$") { in_list = 1; next }
+    in_list && /^[[:space:]]*-[[:space:]]+/ {
+      sub(/^[[:space:]]*-[[:space:]]+/, "", $0)
+      sub(/[[:space:]]+$/, "", $0)
+      print
+      next
+    }
+    in_list { exit }
+  ' "$file"
+}
+
+# Agent manifests list Gemini CLI tool names. Each row below names a native
+# tool, then the manifest tools that grant it. A generated agent is denied a
+# native tool when its manifest has a tool list and grants none of that row's
+# manifest tools. Tools without a row, including MCP tools, stay inherited.
+CLAUDE_TOOL_MAP='
+Edit replace
+NotebookEdit replace
+Write write_file
+Bash run_shell_command
+WebSearch google_web_search
+WebFetch web_fetch
+Skill activate_skill
+Agent invoke_agent
+AskUserQuestion ask_user
+'
+
+# OpenCode's edit permission also covers its write and patch tools.
+OPENCODE_PERMISSION_MAP='
+edit replace write_file
+bash run_shell_command
+websearch google_web_search
+webfetch web_fetch
+skill activate_skill
+task invoke_agent
+question ask_user
+'
+
+# Print the native tools to deny an agent, one per line, using one of the maps
+# above. Prints nothing for a manifest without a tool list.
+denied_native_tools() {
+  local agent_file="$1"
+  local tool_map="$2"
+  local granted native sources source
+
+  granted="$(extract_frontmatter_list "$agent_file" tools)"
+  [ -n "$granted" ] || return 0
+
+  while read -r native sources; do
+    [ -n "$native" ] || continue
+    for source in $sources; do
+      if grep -Fqx -- "$source" <<<"$granted"; then
+        continue 2
+      fi
+    done
+    printf '%s\n' "$native"
+  done <<<"$tool_map"
+}
+
 extract_markdown_body() {
   awk 'BEGIN { section = 0 } /^---$/ { section++; next } section >= 2 { print }' "$1"
 }
@@ -919,14 +987,18 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         agent_prompt=$(normalize_agent_prompt "$agent_file" "claude")
         escaped_agent_name=$(printf '%s' "$agent_name" | escape_yaml_double_quoted)
         escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_yaml_double_quoted)
+        denied_tools=$(denied_native_tools "$agent_file" "$CLAUDE_TOOL_MAP" | paste -sd, - | sed 's/,/, /g')
 
-        cat >"$HOME/.claude/agents/$agent_basename.md" <<EOF
----
-name: "$escaped_agent_name"
-description: "$escaped_agent_desc"
----
-$agent_prompt
-EOF
+        {
+          echo "---"
+          echo "name: \"$escaped_agent_name\""
+          echo "description: \"$escaped_agent_desc\""
+          if [ -n "$denied_tools" ]; then
+            echo "disallowedTools: $denied_tools"
+          fi
+          echo "---"
+          printf '%s\n' "$agent_prompt"
+        } >"$HOME/.claude/agents/$agent_basename.md"
         LINKED_ANY=true
       fi
     done
@@ -1168,14 +1240,19 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         agent_desc=${agent_desc:-AI Agent specialist}
         agent_prompt=$(normalize_agent_prompt "$agent_file" "opencode")
         escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_yaml_double_quoted)
+        denied_permissions=$(denied_native_tools "$agent_file" "$OPENCODE_PERMISSION_MAP")
 
-        cat >"$OPENCODE_HOME/agents/$agent_basename.md" <<EOF
----
-description: "$escaped_agent_desc"
-mode: subagent
----
-$agent_prompt
-EOF
+        {
+          echo "---"
+          echo "description: \"$escaped_agent_desc\""
+          echo "mode: subagent"
+          if [ -n "$denied_permissions" ]; then
+            echo "permission:"
+            printf '  %s: deny\n' $denied_permissions
+          fi
+          echo "---"
+          printf '%s\n' "$agent_prompt"
+        } >"$OPENCODE_HOME/agents/$agent_basename.md"
         LINKED_ANY=true
       fi
     done

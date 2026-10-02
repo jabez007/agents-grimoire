@@ -219,6 +219,21 @@ is written whenever a soul is activated, and `--only` / `--skip` never withhold 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
 
+Agent manifests list Gemini CLI tool names under `tools`. For Claude Code and OpenCode,
+setup denies the native equivalent of each mapped tool that a manifest leaves out.
+Claude agents get `disallowedTools`, and OpenCode agents get `permission` entries set
+to `deny`. For example, `paranoid-reviewer` lists no file-writing tools, so Claude
+denies it `Edit`, `Write`, and `NotebookEdit`, and OpenCode denies `edit`. The mapping
+is a denylist, so MCP tools and native tools with no Gemini counterpart stay available.
+A manifest without a `tools` list gets no restrictions. Shell access is mapped as a
+whole, so an agent granted `run_shell_command` can still change files through the shell.
+
+Codex agents are generated without restrictions. Their only control is
+`sandbox_mode`, which governs shell commands as well as file edits. A read-only
+sandbox would block the Beads and worktree commands `forge-master` runs and the
+project checks `paranoid-reviewer` runs. Antigravity's generated `agent.json`
+carries no tool fields either.
+
 When a skill destination is an existing directory or regular file, setup preserves
 it and reports that the skill was not linked. The run ends with a warning summary.
 To install that skill, move the conflicting path aside and rerun setup.

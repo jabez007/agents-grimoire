@@ -58,6 +58,18 @@ if grep -Fq "$PROJECT_ROOT/souls/" "$OPENCODE_WRAPPER"; then
   exit 1
 fi
 
+# Generated agents are denied the native tools their manifests withhold.
+grep -Fqx 'disallowedTools: Edit, NotebookEdit, Write, WebSearch, WebFetch, Skill, Agent' \
+  "$FAKE_HOME/.claude/agents/paranoid-reviewer.md"
+grep -Fqx 'disallowedTools: Agent' "$FAKE_HOME/.claude/agents/vue-artisan.md"
+grep -Fqx '  edit: deny' "$FAKE_HOME/.config/opencode/agents/paranoid-reviewer.md"
+grep -Fqx '  task: deny' "$FAKE_HOME/.config/opencode/agents/vue-artisan.md"
+if grep -Eq '^disallowedTools:.*Edit' "$FAKE_HOME/.claude/agents/strategic-planner.md" ||
+  grep -Fq 'edit: deny' "$FAKE_HOME/.config/opencode/agents/strategic-planner.md"; then
+  echo "setup smoke test failed: strategic-planner cannot write its PRD" >&2
+  exit 1
+fi
+
 for skill_name in strand-weaver api-design deployment-patterns; do
   EXPECTED_LINKS=(
     "$FAKE_HOME/.claude/skills/$skill_name"

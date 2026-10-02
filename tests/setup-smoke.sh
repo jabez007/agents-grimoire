@@ -606,13 +606,24 @@ FORGE_MASTER="$PROJECT_ROOT/agents/forge-master.md"
 grep -Fq 'A task closes only after `paranoid-reviewer` approves it.' "$FORGE_MASTER"
 grep -Fq 'seams named here are confirmed seams under `tdd`' "$FORGE_MASTER"
 
-# Tasks without a stack specialist go to journeyman, which can't dispatch.
+# Tasks without a stack specialist go to journeyman.
 grep -Fq 'Send everything else to `journeyman`' "$FORGE_MASTER"
-grep -Fqx 'disallowedTools: Agent' "$FAKE_HOME/.claude/agents/journeyman.md"
 for retired in api-guardian chaos-specialist platform-nomad; do
   test ! -e "$PROJECT_ROOT/agents/$retired.md"
   if grep -Fq "$retired" "$FORGE_MASTER"; then
     echo "setup smoke test failed: forge-master still dispatches $retired" >&2
+    exit 1
+  fi
+done
+# Every executor shares the subagent rule and handoff, and keeps no memory.
+for executor in journeyman pragmatic-gopher vue-artisan; do
+  executor_file="$PROJECT_ROOT/agents/$executor.md"
+  grep -Fq 'Without them, take the option that changes the least if it is cheap to reverse' "$executor_file"
+  grep -Fq 'a claim you didn'"'"'t run is a claim it will mark unproven.' "$executor_file"
+  grep -Fq 'Do not close a task that an orchestrator dispatched.' "$executor_file"
+  grep -Fqx 'disallowedTools: Agent' "$FAKE_HOME/.claude/agents/$executor.md"
+  if grep -Fq 'save_memory' "$executor_file"; then
+    echo "setup smoke test failed: $executor can write persistent memory" >&2
     exit 1
   fi
 done

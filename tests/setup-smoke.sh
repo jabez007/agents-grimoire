@@ -495,6 +495,21 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
 unlink "$FAKE_BIN/git"
 
+# Without a terminal on stdin, setup consents to Gemini's skill-link prompt
+# rather than hanging on it.
+GEMINI_ARGS_LOG="$TEST_ROOT/gemini-args.log"
+unlink "$FAKE_BIN/gemini"
+cat >"$FAKE_BIN/gemini" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$GEMINI_ARGS_LOG"
+EOF
+chmod +x "$FAKE_BIN/gemini"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=gemini none </dev/null >"$TEST_ROOT/gemini-consent.out" 2>&1
+grep -Fqx "skills link --consent $PROJECT_ROOT/skills" "$GEMINI_ARGS_LOG"
+rm "$FAKE_BIN/gemini"
+ln -s /bin/true "$FAKE_BIN/gemini"
+
 PARANOID_REVIEWER="$PROJECT_ROOT/agents/paranoid-reviewer.md"
 grep -Fq 'A failure or unavailable tool in one phase does not prevent later phases' "$PARANOID_REVIEWER"
 grep -Fq 'measured cyclomatic complexity above 10' "$PARANOID_REVIEWER"

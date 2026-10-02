@@ -890,7 +890,15 @@ if cli_enabled gemini && command -v gemini &>/dev/null; then
 
   # Link Skills
   echo "Linking skills from: $SKILLS_DIR"
-  if gemini skills link "$SKILLS_DIR"; then
+  # 'gemini skills link' asks for security confirmation. Without a terminal on
+  # stdin nothing can answer, and setup hangs. A caller who runs setup without
+  # a terminal has already chosen to link these skills, so pass --consent.
+  gemini_link_args=("$SKILLS_DIR")
+  if [ ! -t 0 ]; then
+    echo "  No terminal on stdin; passing --consent to gemini skills link."
+    gemini_link_args=(--consent "$SKILLS_DIR")
+  fi
+  if gemini skills link "${gemini_link_args[@]}"; then
     echo "  Successfully linked skills to Gemini."
     LINKED_ANY=true
   else

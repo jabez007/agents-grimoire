@@ -216,6 +216,10 @@ AGENTS.md convention rather than any one CLI's file — Codex reads its own inst
 from `~/.codex/AGENTS.md`, and `~/.agents/skills/` is where Codex finds skills — so it
 is written whenever a soul is activated, and `--only` / `--skip` never withhold it.
 
+Setup links Gemini skills with `gemini skills link`, which asks for security
+confirmation. When stdin is not a terminal, no one can answer that prompt, so setup
+passes `--consent` instead of waiting. Run setup from a terminal to answer it yourself.
+
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
 

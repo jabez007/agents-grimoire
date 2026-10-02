@@ -606,6 +606,13 @@ FORGE_MASTER="$PROJECT_ROOT/agents/forge-master.md"
 grep -Fq 'A task closes only after `paranoid-reviewer` approves it.' "$FORGE_MASTER"
 grep -Fq 'seams named here are confirmed seams under `tdd`' "$FORGE_MASTER"
 
+# Without Beads, forge-master dispatches from the architect's plan.md.
+grep -Fq '## Without Beads' "$FORGE_MASTER"
+grep -Fq 'every step in its `Depends on` line is checked' "$FORGE_MASTER"
+grep -Fq 'goes back to `technical-architect`' "$FORGE_MASTER"
+grep -Fqx 'disallowedTools: Write, WebSearch, WebFetch' "$FAKE_HOME/.claude/agents/forge-master.md"
+grep -Fq 'invokes `technical-architect` has asked for `ARCHITECTURE.md`' "$PROJECT_ROOT/instructions/authority.md"
+
 # Tasks without a stack specialist go to journeyman.
 grep -Fq 'Send everything else to `journeyman`' "$FORGE_MASTER"
 for retired in api-guardian chaos-specialist platform-nomad; do

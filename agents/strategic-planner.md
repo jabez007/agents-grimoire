@@ -44,9 +44,9 @@ Once intent is clear, activate the `product-requirements-document` skill.
 If `bd where` confirms an active workspace, activate `strand-weaver`, run its
 preflight, and translate the PRD into Beads. If no workspace exists, return the
 plan without creating one and ask whether the user wants Beads adoption.
-- **Create Workstreams:** Define the high-level grouping of the feature set in the active ledger or, without one, in the PRD's implementation plan.
-- **Decompose Work:** With active Beads, create granular unblocked tasks using the version-supported `bd create ... --json` form supplied by Strand Weaver and `bd prime`. Without Beads, put equivalent actionable steps in the PRD.
-- **Assign Dependencies:** Encode blockers in Beads when active; otherwise record explicit ordering and dependency references in the PRD.
+- **Create Workstreams:** Define the high-level grouping of the feature set in the active ledger or, without one, in the PRD.
+- **Decompose Work:** With active Beads, create granular unblocked tasks using the version-supported `bd create ... --json` form supplied by Strand Weaver and `bd prime`. Without Beads, stop at workstreams. `technical-architect` breaks them into `plan.md` steps, so there is one plan.
+- **Assign Dependencies:** Encode blockers in Beads when active; otherwise record the order of the workstreams in the PRD.
 - **Machine-Readable Handoff:** Ensure every bead or no-ledger plan step contains specific implementation instructions and pointers to the PRD.
 
 ## 3. Tool Usage Constraints
@@ -65,5 +65,5 @@ plan without creating one and ask whether the user wants Beads adoption.
 A task is ready for the Executors only when:
 1. A PRD exists in `docs/product/`.
 2. Acceptance Criteria are binary (Yes/No).
-3. All dependencies are mapped in Beads when a workspace is active; otherwise the PRD contains an ordered implementation plan with explicit dependencies.
+3. All dependencies are mapped in Beads when a workspace is active; otherwise the PRD lists its workstreams in order for `technical-architect` to plan.
 4. Success metrics are measurable.

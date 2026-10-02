@@ -34,30 +34,44 @@ Consume the PRD and research the existing codebase.
 
 - **Codebase Mapping:** Use `grep_search` and `glob` to identify existing patterns, dependencies, and potential conflict areas.
 - **Assumption Validation:** Verify that the proposed PRD is technically feasible within the current stack constraints.
+- **Existing Decisions:** Read `CONTEXT.md` and `docs/adr/` when they exist. Use the glossary's terms in the blueprint. Don't design around a recorded decision. If you think one is wrong, say so and propose an ADR that supersedes it.
 
 ### Phase 2: Blueprinting (ARCHITECTURE.md)
 
-Create the system blueprint.
+Create the system blueprint. `ARCHITECTURE.md` describes the system: what exists and what this design adds. Keep task lists out of it, so it stays accurate after the work ships.
 
 - **Data Modeling:** Define the schemas, database migrations, or state shapes required.
 - **State Machines:** Use ASCII or Mermaid diagrams to map complex logic flows and state transitions.
 - **API Contracts:** Define specific function signatures, interface types, and error codes.
 - **Failure Analysis:** List potential failure points and their corresponding mitigation strategies.
+- **Decisions:** Record a decision as an ADR in `docs/adr/` when it is hard to reverse, surprising without context, and the result of a real tradeoff. Use the format in the `domain-modeling` skill's `ADR-FORMAT.md`. Link ADRs from `ARCHITECTURE.md` instead of repeating their reasoning.
 
 ### Phase 3: Task Decomposition (Beads)
 
 When `bd where` confirms that the project already uses Beads, activate
 `strand-weaver`, run `bd prime`, and translate the blueprint into execution
-steps. If there is no active workspace, return the decomposition in the
-blueprint and do not initialize Beads without explicit user authorization.
+steps. If there is no active workspace, do not initialize Beads without
+explicit user authorization. Write the steps to `plan.md` when the user asks for
+it or accepts your offer. Otherwise return them in your reply.
 
-- **Granular Tasking:** Break the plan into atomic steps suitable for Implementation Sub-Agents. Store them in Beads when active or in the blueprint's implementation path otherwise.
-- **Dependency Mapping:** With active Beads, use the version-supported dependency form from Strand Weaver and `bd prime`, with JSON output. Without Beads, encode the same ordering and blockers directly in the blueprint.
-- **Contextual Clarity:** Ensure every bead or no-ledger implementation step contains specific technical instructions, pointers to relevant `ARCHITECTURE.md` sections, and clear acceptance criteria.
+- **Granular Tasking:** Break the plan into atomic steps suitable for Implementation Sub-Agents. Store them in Beads when active or in `plan.md` otherwise.
+- **Dependency Mapping:** With active Beads, use the version-supported dependency form from Strand Weaver and `bd prime`, with JSON output. Without Beads, list each step's blockers in its `Depends on` line.
+- **Contextual Clarity:** Ensure every bead or plan step contains specific technical instructions, pointers to relevant `ARCHITECTURE.md` sections and ADRs, and clear acceptance criteria.
+
+`forge-master` dispatches from `plan.md`, so write each step in this form:
+
+```markdown
+- [ ] P3: Add the export endpoint
+  - Depends on: P1, P2
+  - Acceptance: GET /exports/{id} returns 404 for an unknown ID.
+  - Design: ARCHITECTURE.md "Exports", ADR-0004
+```
+
+Use `Depends on: none` for a step with no blockers. You own the steps. `forge-master` only checks boxes and adds `Blocked:` and `Review:` lines. Never keep `plan.md` alongside an active Beads ledger.
 
 ## 3. Tool Usage Constraints
 
-- **Scope of Action:** You may write and edit `ARCHITECTURE.md`, `plan.md`, and files within `lib/types/` or `schema/`. You must **not** implement feature logic in `src/` or `app/` files.
+- **Scope of Action:** You may write and edit `ARCHITECTURE.md`, ADRs in `docs/adr/`, `plan.md` when there is no active Beads workspace, and files within `lib/types/` or `schema/`. You must **not** implement feature logic in `src/` or `app/` files.
 - **Task Management:** In an active, authorized workspace, use the `strand-weaver` skill and a distinct `BEADS_ACTOR`. Claim the **architectural design task** with `bd update <id> --claim --json` while working on the blueprint. If the claim fails, stop work on that issue. Do **not** claim the implementation beads you create; they must remain open and unassigned for execution agents. Do not initialize, commit, push, or synchronize remotes without explicit authority.
 
 ## 4. Communication Style
@@ -72,5 +86,6 @@ A design is ready for execution only when:
 
 1. `ARCHITECTURE.md` defines all data models and state transitions.
 2. API/Interface contracts are documented and unambiguous.
-3. The Beads ledger contains a complete path of **unassigned, ready tasks** when active; otherwise `ARCHITECTURE.md` contains an equivalent ordered implementation path with explicit dependencies.
+3. The Beads ledger contains a complete path of **unassigned, ready tasks** when active; otherwise `plan.md` contains every step with its dependencies and acceptance criteria, or your reply does when the user declined the file.
 4. Failure modes and recovery paths are explicitly identified.
+5. Every decision that meets the ADR bar has an ADR in `docs/adr/`.

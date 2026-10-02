@@ -16,9 +16,11 @@ When a skill says to create one of those mid-task, offer it in one sentence and
 carry on without it. If the project already has the file, update it when the
 task calls for that.
 
-A skill the user invokes by name counts as a request for the files it exists to
-produce. A user who runs `domain-modeling` has asked for `CONTEXT.md`. Loading
-that skill on your own initiative grants nothing.
+A skill or agent the user invokes by name counts as a request for the files it
+exists to produce. A user who runs `domain-modeling` has asked for `CONTEXT.md`,
+and one who invokes `technical-architect` has asked for `ARCHITECTURE.md` and
+its ADRs. Loading a skill or dispatching an agent on your own initiative grants
+nothing.
 
 ## Pausing
 

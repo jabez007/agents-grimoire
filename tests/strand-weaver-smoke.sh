@@ -38,10 +38,19 @@ require_text 'default is **no adoption**' "$STRAND_SKILL"
 require_text 'Do not ask again in the same session' "$STRAND_SKILL"
 require_text 'bd init --non-interactive --quiet' "$STRAND_SKILL"
 require_text 'bd update <id> --append-notes' "$HANDOFF_SKILL"
-require_text 'otherwise the PRD contains an ordered implementation plan' "$STRATEGIC_PLANNER"
-# The backticks are literal Markdown from the agent definition.
+# Without Beads, the architect owns the only plan and records decisions as ADRs.
+# The backticks are literal Markdown from the agent definitions.
 # shellcheck disable=SC2016
-require_text 'otherwise `ARCHITECTURE.md` contains an equivalent ordered implementation path' "$TECHNICAL_ARCHITECT"
+require_text 'otherwise the PRD lists its workstreams in order for `technical-architect` to plan' "$STRATEGIC_PLANNER"
+# shellcheck disable=SC2016
+require_text 'otherwise `plan.md` contains every step with its dependencies' "$TECHNICAL_ARCHITECT"
+# shellcheck disable=SC2016
+require_text 'Read `CONTEXT.md` and `docs/adr/` when they exist.' "$TECHNICAL_ARCHITECT"
+# shellcheck disable=SC2016
+require_text 'Never keep `plan.md` alongside an active Beads ledger.' "$TECHNICAL_ARCHITECT"
+require_text '  - Depends on: P1, P2' "$TECHNICAL_ARCHITECT"
+reject_text 'equivalent ordered implementation path' "$TECHNICAL_ARCHITECT"
+reject_text 'put equivalent actionable steps in the PRD' "$STRATEGIC_PLANNER"
 
 reject_text 'bd sync' "$STRAND_SKILL"
 reject_text 'bd init --contributor' "$STRAND_SKILL"

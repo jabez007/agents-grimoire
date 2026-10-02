@@ -594,6 +594,9 @@ ln -s /bin/true "$FAKE_BIN/gemini"
 PARANOID_REVIEWER="$PROJECT_ROOT/agents/paranoid-reviewer.md"
 grep -Fq 'A failure or unavailable tool in one phase does not prevent later phases' "$PARANOID_REVIEWER"
 grep -Fq 'measured cyclomatic complexity above 10' "$PARANOID_REVIEWER"
+grep -Fq 'A blocking finding needs at least step 3.' "$PARANOID_REVIEWER"
+grep -Fq 'Report anything below step 4 as unproven' "$PARANOID_REVIEWER"
+grep -Fq "Claude Code's built-in \`/code-review\` command is not it." "$PROJECT_ROOT/claude/skill-loading.md"
 if grep -Fqi 'osv' "$PARANOID_REVIEWER"; then
   echo "setup smoke test failed: paranoid-reviewer still depends on OSV" >&2
   exit 1

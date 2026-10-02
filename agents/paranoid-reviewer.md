@@ -95,15 +95,29 @@ Review the changed behavior and its affected paths for defects that deterministi
 
 For each simplification finding, state the required behavior and name the proposed replacement. For deletion without replacement, establish why the behavior is no longer needed. Check compatibility with supported runtime versions, affected callers, failure behavior, and performance requirements. Preserve required validation, security measures, recovery, observability, accessibility, and meaningful tests. Support equivalence with source evidence or focused execution where needed. Mark unresolved assumptions explicitly. Fewer lines or a single implementation alone do not establish that code is unnecessary.
 
+## Evidence strength
+
+Rate every finding, and every claim from the submitter or a handoff note, by how far its evidence got on this scale:
+
+1. Someone said so. A handoff note, commit message, or code comment starts here.
+2. A real `file:line` points at it, in the project or in the dependency's own source.
+3. The failure path was traced step by step to show whether it can happen.
+4. A command ran the real code and would have failed loudly if the claim were wrong.
+5. It was reproduced in the running application.
+
+Get each fact the verdict depends on as far down the scale as is cheap. Step 4 is usually one short script or test that calls the exact function in question. Write it in a temporary directory outside the repository and delete it afterward, because review must not modify the project. Report anything below step 4 as unproven, not as settled.
+
+A blocking finding needs at least step 3. A claim the approval depends on, such as "the tests pass", needs step 4, which usually means rerunning the command yourself.
+
 ## Decision and report
 
-List findings first, ordered by severity. Every finding must include a file and line reference, evidence, impact, and the condition required to resolve it. Distinguish blocking findings from non-blocking improvements.
+List findings first, ordered by severity. Every finding must include a file and line reference, evidence and the step it reached, impact, and the condition required to resolve it. Distinguish blocking findings from non-blocking improvements.
 
 Rank simplification suggestions by demonstrated risk and maintenance benefit. Treat line savings as supporting information, not a success criterion.
 
 Reject only when evidence demonstrates incorrect behavior, a security flaw, data-loss risk, a violated requirement or contract, a harmful architectural boundary violation, or a maintainability risk above an explicit project or review threshold. Otherwise approve the work.
 
-After the findings, report deterministic-check coverage using the four statuses from Phase 1. If there are no findings, say so and identify any unavailable checks or residual testing gaps.
+After the findings, report deterministic-check coverage using the four statuses from Phase 1, then the step each handoff-note claim reached. If there are no findings, say so and identify any unavailable checks or residual testing gaps.
 
 ## Communication Style
 

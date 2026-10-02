@@ -207,7 +207,7 @@ The script detects installed CLIs and configures each supported target:
 | :--- | :--- | :--- | :--- | :--- |
 | Gemini CLI | `~/.gemini/GEMINI.md` | Gemini skill linker | `~/.gemini/agents/` | `~/.gemini/commands/` |
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
-| Antigravity CLI | — | Gemini/Antigravity skill paths | `~/.gemini/antigravity/agents/` | — |
+| Antigravity CLI | — | `~/.gemini/antigravity/skills/`, `~/.gemini/antigravity-cli/skills/` | `~/.gemini/antigravity/agents/` | — |
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
 
@@ -223,9 +223,9 @@ passes `--consent` instead of waiting. Run setup from a terminal to answer it yo
 Gemini also reads skills from `~/.agents/skills/`. If a skill is in both places, Gemini
 reports a conflict every time it starts. So setup handles Codex first, then links into
 Gemini only the skills that `~/.agents/skills/` doesn't already have. It also removes
-Gemini links that an earlier run made for skills now found there. The exception is a
-link that Antigravity setup would recreate in `~/.gemini/skills/` during the same run,
-which setup leaves in place.
+links that earlier runs left in `~/.gemini/skills/` for skills now found there.
+Antigravity setup links skills only into Antigravity's own directories, not into
+`~/.gemini/skills/`, because Gemini reads that directory too.
 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.

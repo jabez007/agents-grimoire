@@ -955,29 +955,33 @@ if cli_enabled gemini && command -v gemini &>/dev/null; then
   echo "Linking skills from: $SKILLS_DIR"
   # Gemini also reads ~/.agents/skills, where Codex setup links these skills.
   # A skill in both places makes Gemini report a conflict on every start, so
-  # link only the skills ~/.agents/skills lacks. A link from an earlier run
-  # for a skill now found there is removed, unless Antigravity setup, which
-  # also links into ~/.gemini/skills, will put the same link back.
+  # link only the skills ~/.agents/skills lacks, and remove links an earlier
+  # run left in ~/.gemini/skills for the rest. Earlier Antigravity runs also
+  # linked skills there under the directory name. Where that differs from the
+  # frontmatter name, the link duplicates Gemini's own, so remove it as well.
   gemini_skills=()
   skill_count=0
   for skill in "$SKILLS_DIR"/*; do
     [ -f "$skill/SKILL.md" ] || continue
     skill_count=$((skill_count + 1))
+    skill_base=$(basename "$skill")
     skill_name=$(extract_frontmatter_value "$skill/SKILL.md" name)
-    skill_name=${skill_name:-$(basename "$skill")}
-    if ! is_skill_named "$HOME/.agents/skills/$(basename "$skill")" "$skill_name"; then
+    skill_name=${skill_name:-$skill_base}
+    gemini_stale_links=()
+    if [ "$skill_base" != "$skill_name" ]; then
+      gemini_stale_links+=("$HOME/.gemini/skills/$skill_base")
+    fi
+    if is_skill_named "$HOME/.agents/skills/$skill_base" "$skill_name"; then
+      echo "  Skipping $skill_name: already in ~/.agents/skills."
+      gemini_stale_links+=("$HOME/.gemini/skills/$skill_name")
+    else
       gemini_skills+=("$skill")
-      continue
     fi
-    echo "  Skipping $skill_name: already in ~/.agents/skills."
-    gemini_skill_link="$HOME/.gemini/skills/$skill_name"
-    if [ -L "$gemini_skill_link" ] && [ "$gemini_skill_link" -ef "$skill" ]; then
-      if [ "$skill_name" = "$(basename "$skill")" ] &&
-        cli_enabled antigravity && command -v agy &>/dev/null; then
-        continue
+    for gemini_skill_link in ${gemini_stale_links[@]+"${gemini_stale_links[@]}"}; do
+      if [ -L "$gemini_skill_link" ] && [ "$gemini_skill_link" -ef "$skill" ]; then
+        rm -f "$gemini_skill_link" && echo "    removed: $gemini_skill_link"
       fi
-      rm -f "$gemini_skill_link" && echo "    removed: $gemini_skill_link"
-    fi
+    done
   done
 
   # 'gemini skills link' asks for security confirmation once per call. Link
@@ -1184,9 +1188,10 @@ fi
 if cli_enabled antigravity && command -v agy &>/dev/null; then
   echo "Configuring Antigravity CLI (agy)..."
 
-  # Link Skills to all potential locations (Shared, Antigravity, and Global)
+  # Link skills to Antigravity's own skill directories. ~/.gemini/skills is
+  # left to Gemini setup: Gemini reads it, so a link there would duplicate
+  # skills Gemini already finds in ~/.agents/skills.
   SKILL_TARGETS=(
-    "$HOME/.gemini/skills"
     "$HOME/.gemini/antigravity/skills"
     "$HOME/.gemini/antigravity-cli/skills"
   )
@@ -1352,8 +1357,7 @@ fi
 if [ "$LINKED_ANY" = true ]; then
   echo "Pruning stale links from previous runs..."
 
-  # Use the same selection and availability checks as installation. Gemini's
-  # shared skill path is also used when Antigravity is configured on its own.
+  # Use the same selection and availability checks as installation.
   if cli_enabled claude && command -v claude &>/dev/null; then
     prune_project_links "$HOME/.claude/skills"
   fi
@@ -1368,7 +1372,6 @@ if [ "$LINKED_ANY" = true ]; then
     prune_project_links "$HOME/.gemini/commands"
   fi
   if cli_enabled antigravity && command -v agy &>/dev/null; then
-    prune_project_links "$HOME/.gemini/skills"
     prune_project_links "$HOME/.gemini/antigravity/skills"
     prune_project_links "$HOME/.gemini/antigravity-cli/skills"
   fi

@@ -75,7 +75,6 @@ for skill_name in strand-weaver api-design deployment-patterns; do
     "$FAKE_HOME/.claude/skills/$skill_name"
     "$FAKE_HOME/.agents/skills/$skill_name"
     "$FAKE_HOME/.config/opencode/skills/$skill_name"
-    "$FAKE_HOME/.gemini/skills/$skill_name"
     "$FAKE_HOME/.gemini/antigravity/skills/$skill_name"
     "$FAKE_HOME/.gemini/antigravity-cli/skills/$skill_name"
   )
@@ -90,6 +89,9 @@ for skill_name in strand-weaver api-design deployment-patterns; do
       exit 1
     }
   done
+  # Gemini finds these in ~/.agents/skills, and Antigravity no longer links
+  # into ~/.gemini/skills, so nothing duplicates them there.
+  test ! -e "$FAKE_HOME/.gemini/skills/$skill_name"
 done
 
 # A dangling instruction link does not establish ownership of its directory.
@@ -111,17 +113,19 @@ grep -Fqx 'personal notes' "$RETIRED_AGENT/.notes"
 test "$(readlink "$RETIRED_AGENT/personal-link")" = "$TEST_ROOT/unrelated-missing-file"
 grep -Fq "Preserved remaining agent files for manual cleanup: $RETIRED_AGENT" "$TEST_ROOT/prune-agent.out"
 
-# Cleanup must honor both --only and --skip, including Antigravity's alias and
-# its shared Gemini skill path. Unselected stale links must survive.
+# Cleanup must honor both --only and --skip, including Antigravity's alias.
+# Unselected stale links must survive. ~/.gemini/skills belongs to Gemini
+# alone, so only a Gemini run prunes it.
 STALE_SKILL_DIRS=(
   "$FAKE_HOME/.claude/skills"
   "$FAKE_HOME/.agents/skills"
   "$FAKE_HOME/.config/opencode/skills"
-  "$FAKE_HOME/.gemini/skills"
   "$FAKE_HOME/.gemini/antigravity/skills"
   "$FAKE_HOME/.gemini/antigravity-cli/skills"
 )
-for skill_dir in "${STALE_SKILL_DIRS[@]}"; do
+GEMINI_SKILLS_DIR="$FAKE_HOME/.gemini/skills"
+mkdir -p "$GEMINI_SKILLS_DIR"
+for skill_dir in "${STALE_SKILL_DIRS[@]}" "$GEMINI_SKILLS_DIR"; do
   ln -s "$PROJECT_ROOT/skills/retired-skill" "$skill_dir/retired-skill"
 done
 ln -s "$PROJECT_ROOT/commands/retired-command.toml" "$FAKE_HOME/.gemini/commands/retired-command.toml"
@@ -131,7 +135,7 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/prune-only.out" 2>&1
 test ! -L "$FAKE_HOME/.claude/skills/retired-skill"
 test ! -L "$FAKE_HOME/.claude/skills/old-unslop-name"
-for skill_dir in "${STALE_SKILL_DIRS[@]:1}"; do
+for skill_dir in "${STALE_SKILL_DIRS[@]:1}" "$GEMINI_SKILLS_DIR"; do
   test -L "$skill_dir/retired-skill"
 done
 test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
@@ -141,7 +145,7 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --skip=gemini,antigravity none >"$TEST_ROOT/prune-skip.out" 2>&1
 test ! -L "$FAKE_HOME/.agents/skills/retired-skill"
 test ! -L "$FAKE_HOME/.config/opencode/skills/retired-skill"
-for skill_dir in "${STALE_SKILL_DIRS[@]:3}"; do
+for skill_dir in "${STALE_SKILL_DIRS[@]:3}" "$GEMINI_SKILLS_DIR"; do
   test -L "$skill_dir/retired-skill"
 done
 test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
@@ -152,24 +156,30 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 for skill_dir in "${STALE_SKILL_DIRS[@]:3}"; do
   test ! -L "$skill_dir/retired-skill"
 done
+test -L "$GEMINI_SKILLS_DIR/retired-skill"
 test ! -L "$RETIRED_AGENT/retired-agent.md"
 test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/prune-gemini.out" 2>&1
+test ! -L "$GEMINI_SKILLS_DIR/retired-skill"
 test ! -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
 
 # 'gemini skills link' names links after the frontmatter name, which can differ
 # from the directory. Prune keeps those links but still removes stale renames.
+# Gemini setup links prd itself only while ~/.agents/skills lacks it.
 PRD_FRONTMATTER_NAME=$(sed -nE 's/^name:[[:space:]]*//p' \
   "$PROJECT_ROOT/skills/product-requirements-document/SKILL.md" | head -n1)
 test "$PRD_FRONTMATTER_NAME" != product-requirements-document
+unlink "$FAKE_HOME/.agents/skills/product-requirements-document"
 ln -s "$PROJECT_ROOT/skills/product-requirements-document" \
-  "$FAKE_HOME/.gemini/skills/$PRD_FRONTMATTER_NAME"
-ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.gemini/skills/old-tdd-name"
+  "$GEMINI_SKILLS_DIR/$PRD_FRONTMATTER_NAME"
+ln -s "$PROJECT_ROOT/skills/tdd" "$GEMINI_SKILLS_DIR/old-tdd-name"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=antigravity none >"$TEST_ROOT/prune-frontmatter.out" 2>&1
-test -L "$FAKE_HOME/.gemini/skills/$PRD_FRONTMATTER_NAME"
-test ! -L "$FAKE_HOME/.gemini/skills/old-tdd-name"
+  "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/prune-frontmatter.out" 2>&1
+test -L "$GEMINI_SKILLS_DIR/$PRD_FRONTMATTER_NAME"
+test ! -L "$GEMINI_SKILLS_DIR/old-tdd-name"
+ln -s "$PROJECT_ROOT/skills/product-requirements-document" \
+  "$FAKE_HOME/.agents/skills/product-requirements-document"
 
 # Every direct skill-link destination must preserve real directories and files
 # without nesting a link or claiming an unqualified successful installation.
@@ -194,7 +204,7 @@ for skill_dir in "${STALE_SKILL_DIRS[@]}"; do
   grep -Fq "Skill not linked; preserving existing path: $skill_dir/tdd" "$TEST_ROOT/skill-collisions.out"
   test "$(readlink "$skill_dir/strand-weaver")" = "$PROJECT_ROOT/skills/strand-weaver"
 done
-grep -Fq 'Setup complete with warnings: 12 skill links skipped' "$TEST_ROOT/skill-collisions.out"
+grep -Fq 'Setup complete with warnings: 10 skill links skipped' "$TEST_ROOT/skill-collisions.out"
 if grep -Fq 'Setup complete!' "$TEST_ROOT/skill-collisions.out"; then
   echo "setup smoke test failed: skill collisions reported unqualified success" >&2
   exit 1
@@ -534,16 +544,20 @@ ln -s "$PROJECT_ROOT/skills/unslop" "$FAKE_HOME/.agents/skills/unslop"
 ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.agents/skills/tdd"
 
 # Every skill is already in ~/.agents/skills: link nothing, and remove the
-# Gemini links an earlier run left for them.
-ln -sfn "$PROJECT_ROOT/skills/product-requirements-document" "$FAKE_HOME/.gemini/skills/prd"
+# links earlier Gemini and Antigravity runs left in ~/.gemini/skills.
+ln -sfn "$PROJECT_ROOT/skills/product-requirements-document" "$GEMINI_SKILLS_DIR/prd"
+ln -sfn "$PROJECT_ROOT/skills/product-requirements-document" \
+  "$GEMINI_SKILLS_DIR/product-requirements-document"
+ln -sfn "$PROJECT_ROOT/skills/tdd" "$GEMINI_SKILLS_DIR/tdd"
 run_gemini_setup covered
 if grep -Fq 'skills link' "$GEMINI_ARGS_LOG"; then
   echo "setup smoke test failed: Gemini linked skills already in ~/.agents/skills" >&2
   exit 1
 fi
 grep -Fq 'Skipping tdd: already in ~/.agents/skills.' "$TEST_ROOT/gemini-covered.out"
-test ! -L "$FAKE_HOME/.gemini/skills/prd"
-test ! -L "$FAKE_HOME/.gemini/skills/tdd"
+test ! -L "$GEMINI_SKILLS_DIR/prd"
+test ! -L "$GEMINI_SKILLS_DIR/product-requirements-document"
+test ! -L "$GEMINI_SKILLS_DIR/tdd"
 
 # One skill missing: link only that skill.
 unlink "$FAKE_HOME/.agents/skills/tdd"

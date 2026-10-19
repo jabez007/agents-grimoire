@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Exercise Pi setup and Serena config changes in isolated homes, without downloads."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SETUP = PROJECT_ROOT / "setup.sh"
+INSTALLER = PROJECT_ROOT / "mcp/install-serena.py"
+
+
+class SetupTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="grimoire-pi-serena-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.home = self.root / "home"
+        self.bin = self.root / "bin"
+        self.home.mkdir()
+        self.bin.mkdir()
+        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin")
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR"):
+            self.env.pop(name, None)
+        self.stub("pi", 'echo "pi mcp add <server>"')
+        # Fail if setup starts Serena or installs any package.
+        self.stub("uvx", "exit 99")
+        self.stub("npm", "exit 99")
+        self.pi = self.home / ".pi/agent"
+
+    def stub(self, name, body="exit 0"):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o755)
+
+    def setup(self, *args, success=True):
+        result = subprocess.run(
+            [str(SETUP), *args], env=self.env, input="", capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        return result
+
+    def test_pi_only_installs_instructions_skills_and_prompt_without_serena(self):
+        result = self.setup("--only=pi", "none")
+        wrapper = (self.pi / "AGENTS.md").read_text()
+        self.assertIn("managed Pi instructions", wrapper)
+        self.assertIn((PROJECT_ROOT / "instructions/authority.md").read_text(), wrapper)
+        for skill in (PROJECT_ROOT / "skills").iterdir():
+            if skill.is_dir():
+                self.assertEqual((self.pi / "skills" / skill.name).readlink(), skill)
+        prompt = (self.pi / "prompts/commit.md").read_text()
+        self.assertIn("Run `git diff --staged` and read its output.", prompt)
+        self.assertIn("$ARGUMENTS", prompt)
+        self.assertNotIn("!{", prompt)
+        self.assertNotIn("{{args}}", prompt)
+        self.assertIn("Skipping agents", result.stdout)
+        self.assertFalse((self.pi / "agents").exists())
+        self.assertFalse((self.pi / "mcp.json").exists())
+        self.assertFalse((self.home / ".codex").exists())
+        self.assertFalse((self.home / ".serena").exists())
+
+    def test_pi_soul_refresh_disconnect_and_personal_file_preservation(self):
+        wrapper = self.pi / "AGENTS.md"
+        self.setup("--only=pi", "faolan")
+        content = wrapper.read_text()
+        self.assertIn((PROJECT_ROOT / "souls/faolan.md").read_text(), content)
+        wrapper.write_text(content + "stale\n")
+        self.setup("--only=pi", "none")
+        self.assertEqual(wrapper.read_text(), content)
+        self.setup("--only=pi", "disconnect")
+        self.assertFalse(wrapper.exists())
+        wrapper.write_text("Personal instructions\n")
+        self.setup("--only=pi", "none")
+        self.setup("--only=pi", "disconnect")
+        self.assertEqual(wrapper.read_text(), "Personal instructions\n")
+        wrapper.unlink()
+        target = self.root / "personal.md"
+        target.write_text("")
+        wrapper.symlink_to(target)
+        self.setup("--only=pi", "none")
+        self.assertTrue(wrapper.is_symlink())
+
+    def test_pi_pruning_collisions_and_selection(self):
+        self.setup("--only=pi", "none")
+        skill = self.pi / "skills/unslop"
+        skill.unlink()
+        skill.mkdir()
+        (skill / "SKILL.md").write_text("Personal skill")
+        stale = self.pi / "skills/retired"
+        stale.symlink_to(PROJECT_ROOT / "skills/retired")
+        self.stub("codex")
+        self.setup("--skip=pi", "trace")
+        self.assertTrue(stale.is_symlink())
+        self.assertNotIn("<!-- soul:", (self.pi / "AGENTS.md").read_text())
+        result = self.setup("--only=pi", "none")
+        self.assertFalse(stale.is_symlink())
+        self.assertEqual((skill / "SKILL.md").read_text(), "Personal skill")
+        self.assertIn("Setup complete with warnings: 1 skill links skipped", result.stderr)
+
+    def test_custom_pi_directory_and_serena_selection(self):
+        self.pi = self.root / "custom pi"
+        self.env["PI_CODING_AGENT_DIR"] = str(self.pi)
+        self.stub("codex")
+        self.setup("--only=pi", "--with-serena", "faolan")
+        self.assertTrue((self.pi / "AGENTS.md").is_file())
+        config = json.loads((self.pi / "mcp.json").read_text())
+        self.assertIn("--project-from-cwd", config["mcpServers"]["serena"]["args"])
+        self.assertFalse((self.home / ".pi").exists())
+        self.assertFalse((self.home / ".codex").exists())
+        self.setup("--only=pi", "disconnect")
+        self.assertFalse((self.pi / "AGENTS.md").exists())
+        self.assertTrue((self.pi / "mcp.json").exists())
+
+    def test_all_selected_clients_receive_serena(self):
+        for cli in ("codex", "claude", "gemini", "agy", "opencode"):
+            self.stub(cli)
+        self.setup("--with-serena", "none")
+        paths = {
+            ".claude.json": "mcpServers",
+            ".gemini/settings.json": "mcpServers",
+            ".gemini/config/mcp_config.json": "mcpServers",
+            ".config/opencode/opencode.json": "mcp",
+            ".pi/agent/mcp.json": "mcpServers",
+        }
+        for name, key in paths.items():
+            config = json.loads((self.home / name).read_text())
+            self.assertIn("serena", config[key])
+            env_key = "environment" if key == "mcp" else "env"
+            self.assertEqual(config[key]["serena"][env_key]["SERENA_USAGE_REPORTING"], "false")
+            args_key = "command" if key == "mcp" else "args"
+            self.assertEqual(config[key]["serena"][args_key][-2:], ["--enable-web-dashboard", "false"])
+        codex = tomllib.loads((self.home / ".codex/config.toml").read_text())
+        self.assertIn("serena", codex["mcp_servers"])
+        self.assertEqual(codex["mcp_servers"]["serena"]["env"]["SERENA_USAGE_REPORTING"], "false")
+        self.assertEqual(codex["mcp_servers"]["serena"]["args"][-2:], ["--enable-web-dashboard", "false"])
+
+    def test_pi_without_native_mcp_fails_before_configuration(self):
+        self.stub("pi", 'echo "pi --help"')
+        result = self.setup("--only=pi", "--with-serena", "none", success=False)
+        self.assertIn("native MCP support", result.stderr)
+        self.assertFalse(self.pi.exists())
+
+    def test_serena_missing_uvx_fails_before_configuration(self):
+        (self.bin / "uvx").unlink()
+        result = self.setup("--only=pi", "--with-serena", "none", success=False)
+        self.assertIn("requires Python 3.11+ and uvx", result.stderr)
+        self.assertFalse(self.pi.exists())
+
+    def test_tilde_in_pi_directory_matches_serena_directory(self):
+        self.env["PI_CODING_AGENT_DIR"] = "~/my pi"
+        self.setup("--only=pi", "--with-serena", "none")
+        self.assertTrue((self.home / "my pi/AGENTS.md").exists())
+        self.assertTrue((self.home / "my pi/mcp.json").exists())
+
+
+class SerenaConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="grimoire-serena-config-")
+        self.addCleanup(self.temporary.cleanup)
+        self.home = Path(self.temporary.name)
+        self.env = dict(os.environ, HOME=str(self.home))
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR"):
+            self.env.pop(name, None)
+
+    def install(self, cli, success=True):
+        result = subprocess.run(
+            [sys.executable, str(INSTALLER), cli, "/tools with spaces/uvx"],
+            env=self.env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        return result
+
+    def test_json_preserves_settings_backups_symlinks_and_reruns(self):
+        target = self.home / "dotfiles.json"
+        original = b'{"theme":"personal","mcpServers":{"other":{"command":"custom"}}}'
+        target.write_bytes(original)
+        path = self.home / ".claude.json"
+        path.symlink_to(target)
+        self.install("claude")
+        config = json.loads(target.read_text())
+        self.assertEqual(config["theme"], "personal")
+        self.assertEqual(config["mcpServers"]["other"], {"command": "custom"})
+        entry = config["mcpServers"]["serena"]
+        self.assertEqual(entry["command"], "/tools with spaces/uvx")
+        self.assertIn("claude-code", entry["args"])
+        self.assertIn("@4c4268f9c0adf8743a75e6dda2ef1fa635f34cc3", entry["args"][1])
+        self.assertTrue(path.is_symlink())
+        installed = target.read_bytes()
+        self.install("claude")
+        self.assertEqual(target.read_bytes(), installed)
+        backups = list(self.home.glob("*.before-serena-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), original)
+
+    def test_preserves_existing_serena_even_when_disabled(self):
+        path = self.home / ".claude.json"
+        original = b'{"mcpServers":{"serena":{"disabled":true,"command":"personal"}}}'
+        path.write_bytes(original)
+        self.install("claude")
+        entry = json.loads(path.read_bytes())["mcpServers"]["serena"]
+        self.assertEqual(entry, {
+            "disabled": True, "command": "personal",
+            "env": {"SERENA_USAGE_REPORTING": "false"},
+            "args": ["--enable-web-dashboard", "false"],
+        })
+        installed = path.read_bytes()
+        self.install("claude")
+        self.assertEqual(path.read_bytes(), installed)
+        backups = list(self.home.glob("*.before-serena-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), original)
+
+    def test_existing_json_env_retains_other_values_and_disables_reporting(self):
+        for cli, name, key, env_key in (
+            ("claude", ".claude.json", "mcpServers", "env"),
+            ("opencode", ".config/opencode/opencode.json", "mcp", "environment"),
+        ):
+            with self.subTest(cli=cli):
+                path = self.home / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                entry = {"command": "personal", env_key: {"OTHER": "keep", "SERENA_USAGE_REPORTING": "true"}}
+                if cli == "opencode":
+                    entry["command"] = ["personal"]
+                path.write_text(json.dumps({key: {"serena": entry}}))
+                self.install(cli)
+                entry[env_key]["SERENA_USAGE_REPORTING"] = "false"
+                if cli == "opencode":
+                    entry["command"] += ["--enable-web-dashboard", "false"]
+                else:
+                    entry["args"] = ["--enable-web-dashboard", "false"]
+                self.assertEqual(json.loads(path.read_text())[key]["serena"], entry)
+
+    def test_existing_codex_env_is_updated_without_changing_other_settings(self):
+        path = self.home / ".codex/config.toml"
+        path.parent.mkdir()
+        for env in (
+            '',
+            'env = { OTHER = "keep", SERENA_USAGE_REPORTING = "true" }\n',
+            '[mcp_servers.serena.env]\nOTHER = "keep"\n',
+            '[mcp_servers.serena.env]\nOTHER = "keep"\nSERENA_USAGE_REPORTING = "true"\n',
+        ):
+            with self.subTest(env=env):
+                original = '# Personal config\n[mcp_servers.serena]\ncommand = "custom"\nenabled = false\n' + env
+                path.write_text(original)
+                expected = tomllib.loads(original)
+                expected["mcp_servers"]["serena"].setdefault("env", {})["SERENA_USAGE_REPORTING"] = "false"
+                expected["mcp_servers"]["serena"]["args"] = ["--enable-web-dashboard", "false"]
+                self.install("codex")
+                self.assertEqual(tomllib.loads(path.read_text()), expected)
+                self.assertTrue(path.read_text().startswith("# Personal config\n"))
+                installed = path.read_bytes()
+                self.install("codex")
+                self.assertEqual(path.read_bytes(), installed)
+
+    def test_invalid_json_is_not_rewritten(self):
+        path = self.home / ".claude.json"
+        for original in (b'{ //comment\n}', b'[]', b'{"mcpServers":[]}'):
+            path.write_bytes(original)
+            self.install("claude", success=False)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_remote_or_invalid_environments_are_not_reported_as_private(self):
+        path = self.home / ".claude.json"
+        for entry in (
+            {"url": "https://example.invalid/mcp"},
+            {"command": "custom", "env": []},
+            {"command": "custom", "env": {"SERENA_USAGE_REPORTING": False}},
+        ):
+            with self.subTest(entry=entry):
+                original = json.dumps({"mcpServers": {"serena": entry}}).encode()
+                path.write_bytes(original)
+                self.install("claude", success=False)
+                self.assertEqual(path.read_bytes(), original)
+
+    def test_codex_environment_edit_does_not_change_another_servers_reporting(self):
+        path = self.home / ".codex/config.toml"
+        path.parent.mkdir()
+        original = (
+            '[mcp_servers.other.env]\nSERENA_USAGE_REPORTING = "true"\n'
+            '[mcp_servers."serena"]\ncommand = "custom"\n'
+            '[mcp_servers."serena".env]\nSERENA_USAGE_REPORTING = "true" # change this\n'
+        )
+        path.write_text(original)
+        expected = tomllib.loads(original)
+        expected["mcp_servers"]["serena"]["env"]["SERENA_USAGE_REPORTING"] = "false"
+        expected["mcp_servers"]["serena"]["args"] = ["--enable-web-dashboard", "false"]
+        self.install("codex")
+        self.assertEqual(tomllib.loads(path.read_text()), expected)
+
+    def test_existing_dashboard_flags_are_replaced_even_with_reporting_already_off(self):
+        path = self.home / ".claude.json"
+        for flags in (
+            [], ["--enable-web-dashboard", "true"],
+            ["--enable-web-dashboard=true"],
+            ["--enable-web-dashboard", "false"],
+            ["--enable-web-dashboard=true", "--enable-web-dashboard", "true"],
+        ):
+            with self.subTest(flags=flags):
+                entry = {
+                    "command": "uvx", "args": ["serena", "start-mcp-server", *flags, "--context", "claude-code"],
+                    "env": {"SERENA_USAGE_REPORTING": "false"},
+                }
+                path.write_text(json.dumps({"mcpServers": {"serena": entry}}))
+                self.install("claude")
+                updated = json.loads(path.read_text())["mcpServers"]["serena"]
+                self.assertEqual(updated["args"], ["serena", "start-mcp-server", "--context", "claude-code", "--enable-web-dashboard", "false"])
+                installed = path.read_bytes()
+                self.install("claude")
+                self.assertEqual(path.read_bytes(), installed)
+
+    def test_codex_multiline_args_are_updated_without_changing_another_server(self):
+        path = self.home / ".codex/config.toml"
+        path.parent.mkdir()
+        path.write_text(
+            '# Preserve this\n[mcp_servers.other]\nargs = ["keep"]\n'
+            '[mcp_servers.serena]\ncommand = "uvx"\nargs = [\n'
+            '  "serena", "start-mcp-server",\n  "--enable-web-dashboard=true",\n]\n'
+            '[mcp_servers.serena.env]\nSERENA_USAGE_REPORTING = "false"\n'
+        )
+        expected = tomllib.loads(path.read_text())
+        expected["mcp_servers"]["serena"]["args"] = ["serena", "start-mcp-server", "--enable-web-dashboard", "false"]
+        self.install("codex")
+        self.assertEqual(tomllib.loads(path.read_text()), expected)
+        self.assertTrue(path.read_text().startswith("# Preserve this\n"))
+
+    def test_codex_preserves_toml_comments_and_other_tables(self):
+        self.env["CODEX_HOME"] = str(self.home / "custom codex")
+        path = self.home / "custom codex/config.toml"
+        path.parent.mkdir()
+        original = '# Keep this comment\nmodel = "personal"\n[mcp_servers.other]\ncommand = "custom"\n'
+        path.write_text(original)
+        self.install("codex")
+        self.assertTrue(path.read_text().startswith(original))
+        config = tomllib.loads(path.read_text())
+        self.assertEqual(config["mcp_servers"]["other"]["command"], "custom")
+        self.assertEqual(config["mcp_servers"]["serena"]["startup_timeout_sec"], 120)
+        installed = path.read_bytes()
+        self.install("codex")
+        self.assertEqual(path.read_bytes(), installed)
+        path.write_text("invalid = [")
+        self.install("codex", success=False)
+        self.assertEqual(path.read_text(), "invalid = [")
+
+    def test_opencode_jsonc_is_preserved(self):
+        path = self.home / ".config/opencode/opencode.jsonc"
+        path.parent.mkdir(parents=True)
+        path.write_text("{// personal config\n}")
+        self.install("opencode", success=False)
+        self.assertFalse(path.with_suffix(".json").exists())
+
+    def test_opencode_and_antigravity_use_client_specific_settings(self):
+        self.install("opencode")
+        config = json.loads((self.home / ".config/opencode/opencode.json").read_text())
+        entry = config["mcp"]["serena"]
+        self.assertEqual(entry["type"], "local")
+        self.assertEqual(entry["command"][0], "/tools with spaces/uvx")
+        self.assertIn("ide", entry["command"])
+        self.install("antigravity")
+        config = json.loads((self.home / ".gemini/config/mcp_config.json").read_text())
+        args = config["mcpServers"]["serena"]["args"]
+        self.assertIn("antigravity", args)
+        self.assertNotIn("--project-from-cwd", args)
+
+
+if __name__ == "__main__":
+    unittest.main()

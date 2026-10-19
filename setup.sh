@@ -12,12 +12,14 @@
 #   setup.sh --install-beads none # explicitly install/update the optional bd CLI
 #   setup.sh --install-review-tools none # install supported reviewer tools
 #   setup.sh --install-open-code-review none # install optional OCR delegation CLI
+#   setup.sh --only=pi --with-serena none # configure Pi and the optional Serena MCP server
 #
-# CLI names: gemini, claude, antigravity (alias: agy), codex, opencode.
+# CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
 # --only and --skip accept comma-separated lists and cannot be combined.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
 # --install-review-tools authorizes isolated tools and a global npm OCR install.
 # --install-open-code-review authorizes a global npm install of the pinned OCR CLI.
+# --with-serena registers a pinned uvx command with usage reporting and dashboard disabled.
 #
 # Without a terminal (CI, redirected stdin) the script never prompts and the
 # personality is left unchanged. Pass the personality positionally to configure
@@ -49,10 +51,15 @@ CLAUDE_WRAPPER_MARKER='<!-- agents-grimoire: managed Claude instructions -->'
 OPENCODE_WRAPPER_MARKER='<!-- agents-grimoire: managed OpenCode instructions -->'
 CODEX_WRAPPER_MARKER='<!-- agents-grimoire: managed Codex instructions -->'
 GEMINI_WRAPPER_MARKER='<!-- agents-grimoire: managed Gemini instructions -->'
+PI_WRAPPER_MARKER='<!-- agents-grimoire: managed Pi instructions -->'
+PI_AGENT_HOME="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+case "$PI_AGENT_HOME" in
+  '~/'*) PI_AGENT_HOME="$HOME/${PI_AGENT_HOME#\~/}" ;;
+esac
 
 # Where the primary personality is installed, one row per destination: the CLI
 # whose --only/--skip selection governs the row, the label shown in progress
-# output, and the path. Claude, Codex, and Gemini receive generated wrappers at
+# output, and the path. Claude, Codex, Gemini, and Pi receive generated wrappers at
 # their paths, which add the authority policy; the other rows receive direct
 # soul links. Index-matched arrays rather than one delimited string, because a
 # $HOME containing the delimiter would corrupt the mapping.
@@ -72,13 +79,14 @@ GEMINI_WRAPPER_MARKER='<!-- agents-grimoire: managed Gemini instructions -->'
 # not. Meanwhile section 2.1 installs Codex skills into ~/.agents/skills, so the
 # directory is not one CLI's either. Anything that honours the convention picks
 # the file up, so it is not withheld on the strength of which CLIs were named.
-SOUL_CLIS=(codex gemini claude opencode all)
-SOUL_LABELS=(Codex Gemini Claude OpenCode "shared AGENTS.md")
+SOUL_CLIS=(codex gemini claude opencode pi all)
+SOUL_LABELS=(Codex Gemini Claude OpenCode Pi "shared AGENTS.md")
 SOUL_TARGETS=(
   "$HOME/.codex/AGENTS.md"
   "$HOME/.gemini/GEMINI.md"
   "$HOME/.claude/CLAUDE.md"
   "$HOME/.config/opencode/AGENTS.md"
+  "$PI_AGENT_HOME/AGENTS.md"
   "$HOME/.agents/AGENTS.md"
 )
 
@@ -116,7 +124,7 @@ is_project_opencode_wrapper() {
   grep -Fqx "$OPENCODE_WRAPPER_MARKER" "$wrapper_path"
 }
 
-# Codex and Gemini get copy wrappers: generated files holding copies of the
+# Codex, Gemini, and Pi get copy wrappers: generated files holding copies of the
 # soul and the authority policy. Takes the path and the CLI's marker line.
 is_project_copy_wrapper() {
   local wrapper_path="$1"
@@ -147,6 +155,10 @@ is_project_soul_config() {
       ;;
     gemini)
       is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$GEMINI_WRAPPER_MARKER" ||
+        is_project_soul_link "${SOUL_TARGETS[index]}"
+      ;;
+    pi)
+      is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$PI_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
     *)
@@ -555,6 +567,7 @@ CLI_LIST_RESULT=()
 INSTALL_BEADS=false
 INSTALL_REVIEW_TOOLS=false
 INSTALL_OPEN_CODE_REVIEW=false
+WITH_SERENA=false
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
 # rather than echoing, so an unknown name can exit the script instead of only
@@ -569,10 +582,10 @@ parse_cli_list() {
     [ -n "$name" ] || continue
     case "$name" in
     agy | antigravity) normalized="antigravity" ;;
-    gemini | claude | codex | opencode) normalized="$name" ;;
+    gemini | claude | codex | opencode | pi) normalized="$name" ;;
     *)
       echo "Error: unknown CLI '$name'." >&2
-      echo "Valid names: gemini, claude, antigravity (alias: agy), codex, opencode" >&2
+      echo "Valid names: gemini, claude, antigravity (alias: agy), codex, opencode, pi" >&2
       exit 1
       ;;
     esac
@@ -622,6 +635,10 @@ while [ $# -gt 0 ]; do
     ;;
   --install-open-code-review)
     INSTALL_OPEN_CODE_REVIEW=true
+    shift
+    ;;
+  --with-serena)
+    WITH_SERENA=true
     shift
     ;;
   --)
@@ -677,11 +694,32 @@ elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
   echo "Skipping: ${SKIP_CLIS[*]}"
 fi
 
+if [ "$WITH_SERENA" = true ]; then
+  if ! command -v python3 &>/dev/null || ! command -v uvx &>/dev/null; then
+    echo "Error: --with-serena requires Python 3.11+ and uvx. Install uv and rerun setup." >&2
+    exit 1
+  fi
+  if ! python3 -c 'import tomllib' &>/dev/null; then
+    echo "Error: --with-serena requires Python 3.11 or newer." >&2
+    exit 1
+  fi
+  if cli_enabled pi && command -v pi &>/dev/null; then
+    if ! PI_MCP_HELP=$(pi mcp --help 2>&1) || [[ "$PI_MCP_HELP" != *'mcp add'* ]]; then
+      echo "Error: Pi needs native MCP support for --with-serena. Update Pi and rerun setup." >&2
+      exit 1
+    fi
+  fi
+fi
+
 # --- 1. Check Optional Integration (Beads/bd) ---
 #
 # Strand Weaver is one optional skill in the catalog. Setup must not perform a
 # global network install merely because that skill is present. Users who want
 # the convenience can authorize it explicitly with --install-beads.
+# Suppress reporting during setup, including install hooks and capability
+# checks. The persistent user preference is saved with `bd metrics off` below.
+export BD_DISABLE_METRICS=true
+
 verify_beads_cli() {
   local command_name
 
@@ -707,6 +745,11 @@ fi
 
 if command -v bd &>/dev/null; then
   if verify_beads_cli; then
+    if ! bd metrics off; then
+      echo "Error: Could not disable Beads usage metrics. Update Beads or repair its user configuration and rerun setup." >&2
+      exit 1
+    fi
+    echo "Beads usage metrics disabled."
     echo "Detected compatible Beads CLI: $(bd version)"
   elif [ "$INSTALL_BEADS" = true ]; then
     echo "Error: The requested Beads install completed, but 'bd' is still incompatible or unhealthy in PATH." >&2
@@ -980,6 +1023,8 @@ link_soul_for() {
     write_copy_wrapper "$target" "$CODEX_WRAPPER_MARKER" "$SOUL_SRC"
   elif [ "$cli" = gemini ]; then
     write_copy_wrapper "$target" "$GEMINI_WRAPPER_MARKER" "$SOUL_SRC"
+  elif [ "$cli" = pi ]; then
+    write_copy_wrapper "$target" "$PI_WRAPPER_MARKER" "$SOUL_SRC"
   else
     ln -sfv "$SOUL_SRC" "$target"
   fi
@@ -1479,6 +1524,50 @@ EOF
   fi
 fi
 
+# 2.6 Pi coding agent
+if cli_enabled pi && command -v pi &>/dev/null; then
+  echo "Configuring Pi..."
+  if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
+    refresh_copy_wrapper Pi "$PI_AGENT_HOME/AGENTS.md" "$PI_WRAPPER_MARKER"
+  fi
+
+  mkdir -p "$PI_AGENT_HOME/skills" "$PI_AGENT_HOME/prompts"
+  for skill in "$SKILLS_DIR"/*; do
+    if [ -d "$skill" ]; then
+      link_skill "$skill" "$PI_AGENT_HOME/skills/$(basename "$skill")"
+    fi
+  done
+
+  # Pi templates do not execute Gemini's !{command} substitutions. Ask the
+  # model to run those commands instead, and keep Pi's argument placeholder.
+  for cmd_file in "$COMMANDS_DIR"/*.toml; do
+    [ -f "$cmd_file" ] || continue
+    cmd_basename=$(basename "$cmd_file" .toml)
+    cmd_desc=$(extract_toml_string "$cmd_file" description)
+    escaped_cmd_desc=$(printf '%s' "${cmd_desc:-Custom command}" | escape_yaml_double_quoted)
+    cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
+    cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g; s/!{\([^}]*\)}/Run `\1` and read its output./g')
+    {
+      printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" '---'
+      printf '%s\n' "$cmd_prompt"
+    } >"$PI_AGENT_HOME/prompts/$cmd_basename.md"
+    LINKED_ANY=true
+  done
+  echo "  Skipping agents: Pi core has no subagent loader."
+fi
+
+# Serena is opt-in and uses the selected client's user scope. Registering a
+# command does not start it or create a Serena project in this checkout.
+if [ "$WITH_SERENA" = true ]; then
+  for serena_cli in codex gemini claude antigravity opencode pi; do
+    cli_enabled "$serena_cli" || continue
+    serena_command="$serena_cli"
+    [ "$serena_cli" != antigravity ] || serena_command=agy
+    command -v "$serena_command" &>/dev/null || continue
+    python3 "$PROJECT_ROOT/mcp/install-serena.py" "$serena_cli" "$(command -v uvx)"
+  done
+fi
+
 # --- 3. Prune Stale Links ---
 # Runs after linking, so anything still pointing into this repository without a
 # matching source is genuinely stale rather than not-yet-created.
@@ -1496,6 +1585,9 @@ if [ "$LINKED_ANY" = true ]; then
   fi
   if cli_enabled codex && command -v codex &>/dev/null; then
     prune_project_links "$HOME/.agents/skills"
+  fi
+  if cli_enabled pi && command -v pi &>/dev/null; then
+    prune_project_links "$PI_AGENT_HOME/skills"
   fi
   if cli_enabled opencode && command -v opencode &>/dev/null; then
     prune_project_links "$HOME/.config/opencode/skills"
@@ -1545,7 +1637,7 @@ if [ "$LINKED_ANY" = false ]; then
   elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
     echo "Error: no supported Agent CLI found in PATH after skipping ${SKIP_CLIS[*]}." >&2
   else
-    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode) found in PATH." >&2
+    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode, pi) found in PATH." >&2
     echo "Please install at least one supported CLI to link these skills." >&2
   fi
   exit 1

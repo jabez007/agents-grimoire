@@ -2,6 +2,9 @@
 
 set -euo pipefail
 
+# Live checks use a fresh home without the user's saved metrics opt-out.
+export BD_DISABLE_METRICS=true
+
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STRAND_SKILL="$PROJECT_ROOT/skills/strand-weaver/SKILL.md"
 HANDOFF_SKILL="$PROJECT_ROOT/skills/agent-handoff/SKILL.md"

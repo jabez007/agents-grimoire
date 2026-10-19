@@ -466,6 +466,41 @@ fi
 grep -Fq 'Installing or updating the optional Beads CLI (explicitly requested)' "$TEST_ROOT/install.out"
 grep -Fq 'Failed to install Beads' "$TEST_ROOT/install.out"
 
+# Existing and newly installed Beads must persist the metrics opt-out. Every
+# setup-time bd invocation must also have reporting disabled in its environment.
+BEADS_ARGS_LOG="$TEST_ROOT/beads-args.log"
+export BEADS_ARGS_LOG
+cat >"$FAKE_BIN/bd" <<'SH'
+#!/usr/bin/env bash
+test "${BD_DISABLE_METRICS-}" = true || exit 90
+printf '%s\n' "$*" >>"$BEADS_ARGS_LOG"
+case "$*" in
+  version) echo 'bd version privacy-test' ;;
+  'where --help' | 'prime --help' | 'ready --help' | 'show --help' | 'update --help' | 'close --help') exit 0 ;;
+  'metrics off') exit "${BEADS_TEST_METRICS_EXIT:-0}" ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$FAKE_BIN/bd"
+unlink "$FAKE_BIN/npm"
+ln -s /bin/true "$FAKE_BIN/npm"
+for install_mode in existing install; do
+  : >"$BEADS_ARGS_LOG"
+  BEADS_FLAGS=()
+  [ "$install_mode" != install ] || BEADS_FLAGS+=(--install-beads)
+  HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" BD_DISABLE_METRICS=false \
+    "$PROJECT_ROOT/setup.sh" "${BEADS_FLAGS[@]}" --only=opencode none >"$TEST_ROOT/beads-$install_mode.out" 2>&1
+  test "$(grep -Fxc 'metrics off' "$BEADS_ARGS_LOG")" -eq 1
+  grep -Fq 'Beads usage metrics disabled' "$TEST_ROOT/beads-$install_mode.out"
+done
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" BEADS_TEST_METRICS_EXIT=1 \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/beads-privacy-failed.out" 2>&1; then
+  echo "setup smoke test failed: a failed Beads metrics opt-out reported success" >&2
+  exit 1
+fi
+grep -Fq 'Could not disable Beads usage metrics' "$TEST_ROOT/beads-privacy-failed.out"
+unset BEADS_ARGS_LOG
+
 # A successful npm exit is not success unless the resolved bd passes the
 # capability check. This fake accepts `version` and every `help <topic>` call,
 # but rejects actual subcommand invocations; the old check would accept it.

@@ -1,7 +1,7 @@
 # Agents Grimoire
 
 Agents, skills, souls, and commands for AI coding CLIs, kept in one repository.
-`setup.sh` installs them into Gemini CLI, Claude Code, Antigravity, Codex, and OpenCode.
+`setup.sh` installs them into Gemini CLI, Claude Code, Antigravity, Codex, OpenCode, and Pi.
 
 ## What's here
 
@@ -44,7 +44,7 @@ You can also provide the choice non-interactively:
 ```
 
 `none` leaves existing soul configuration unchanged. `disconnect` removes soul
-symlinks that point into this repository and the Claude, Codex, Gemini, and OpenCode
+symlinks that point into this repository and the Claude, Codex, Gemini, OpenCode, and Pi
 wrappers that setup generated. It preserves unrelated regular files and symlinks.
 
 ### Selecting CLIs
@@ -59,9 +59,10 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --install-beads none       # explicitly install/update the optional bd CLI
 ./setup.sh --install-review-tools none # install supported reviewer tools
 ./setup.sh --install-open-code-review none # install optional OCR delegation CLI
+./setup.sh --only=pi --with-serena none # configure Pi with Serena
 ```
 
-Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex` and `opencode`.
+Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex`, `opencode`, and `pi`.
 Both flags take comma-separated lists and cannot be combined.
 
 ## What setup installs
@@ -73,6 +74,7 @@ Both flags take comma-separated lists and cannot be combined.
 | Antigravity CLI | `~/.gemini/GEMINI.md`, shared with Gemini | `~/.gemini/antigravity/skills/`, `~/.gemini/antigravity-cli/skills/` | `~/.gemini/antigravity/agents/` | None |
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
+| Pi | `~/.pi/agent/AGENTS.md` | `~/.pi/agent/skills/` | Requires an extension | `~/.pi/agent/prompts/` |
 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
@@ -132,6 +134,27 @@ selected soul and the authority policy. Comment lines in the file record both so
 Each `none` run regenerates the copies, so rerun setup after editing either source.
 Setup upgrades a direct soul link from an earlier version, adopts a missing or empty
 file, and preserves anything else.
+
+### Pi
+
+Install the [Pi coding agent](https://github.com/earendil-works/pi/tree/main/packages/coding-agent)
+separately, then run:
+
+```bash
+./setup.sh --only=pi none
+./setup.sh --only=pi faolan
+```
+
+Setup copies the soul and authority policy into `~/.pi/agent/AGENTS.md`, using the
+same refresh and preservation rules as Codex. It links skills into Pi's own skills
+directory and converts commands into [prompt templates](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/prompt-templates.md),
+including `/commit`. Templates ask Pi to run the Git context commands because Pi
+does not execute Gemini's `!{command}` substitutions. Arguments use `$ARGUMENTS`.
+
+Set `PI_CODING_AGENT_DIR` to use another agent directory. Setup uses it for instructions,
+skills, prompts, and Serena configuration. Run `/reload` in Pi after setup.
+Pi core has no subagent loader, so setup skips agent manifests. An extension would
+need its own agent format and permissions mapping.
 
 ### OpenCode
 
@@ -203,6 +226,56 @@ remaining files, including `agent.json`, for manual cleanup.
 
 ## Optional tools
 
+### Serena
+
+[Serena](https://oraios.github.io/serena/) provides symbol search, references, and
+code editing through MCP. Configure it for every installed, selected client with:
+
+```bash
+./setup.sh --with-serena none
+./setup.sh --only=pi --with-serena none
+./setup.sh --only=claude,codex --with-serena none
+```
+
+This requires Python 3.11 or newer and `uvx`, supplied by
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
+Pi also needs a version with [native MCP support](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md).
+Setup registers a `uvx` launch command pinned to Serena v2.0.0's commit. It does not
+download or start Serena. The client downloads and caches Serena and its dependencies
+on first use, which requires network access and Git. Language servers may need
+[additional dependencies](https://oraios.github.io/serena/01-about/020_programming-languages.html).
+
+| Client | User configuration | Serena context |
+| :--- | :--- | :--- |
+| Claude Code | `~/.claude.json` | `claude-code` |
+| Codex | `$CODEX_HOME/config.toml`, default `~/.codex/config.toml` | `codex` |
+| Gemini CLI | `~/.gemini/settings.json` | `ide` |
+| Antigravity CLI | `~/.gemini/config/mcp_config.json` | `antigravity` |
+| OpenCode | `~/.config/opencode/opencode.json` | `ide` |
+| Pi | `~/.pi/agent/mcp.json`, or under `PI_CODING_AGENT_DIR` | `ide` |
+
+Setup disables [Serena usage reporting](https://oraios.github.io/serena/02-usage/050_configuration.html#usage-reporting)
+with `SERENA_USAGE_REPORTING=false` in the server's environment. Reruns add this opt-out
+to existing local Serena entries, preserving their other environment values, launch
+options, and disabled state. OpenCode uses its `environment` field. Setup also adds
+`--enable-web-dashboard false` to disable the web dashboard entirely. Reruns update
+existing dashboard flags to keep it disabled. Setup refuses remote
+Serena entries because their reporting policy must be configured on the remote server.
+
+Setup preserves other settings, backs up files before changes, and avoids duplicate
+entries on reruns. Invalid JSON or TOML and OpenCode configurations with a `.jsonc` file
+cause Serena setup to fail without rewriting those files. Update such configurations manually.
+
+The launch command uses `--project-from-cwd` so Serena selects the client's current
+project. Antigravity uses explicit project activation instead. Ask the agent to
+activate your project if it was not selected automatically, then read Serena's initial
+instructions. See [Serena's client setup](https://oraios.github.io/serena/02-usage/030_clients.html)
+and [Antigravity's MCP configuration](https://antigravity.google/docs/mcp).
+
+Restart your client after configuration and check its MCP server list. For Pi, run
+`pi mcp list` or use `/mcp`. `disconnect` removes soul configuration only. To remove
+Serena, delete its server entry from the relevant client configuration.
+
 ### Beads
 
 The `strand-weaver` skill can coordinate work in any project that uses
@@ -216,6 +289,11 @@ Install or update the CLI explicitly with:
 ```bash
 ./setup.sh --install-beads none
 ```
+
+Setup disables Beads usage metrics with `bd metrics off` for an existing compatible
+installation and after an explicit install or update. It also sets
+`BD_DISABLE_METRICS=true` during setup so installation hooks and capability checks
+do not report usage. If saving the opt-out fails, setup stops with an error.
 
 You can instead install Beads separately using an upstream-supported method.
 On activation, Strand Weaver verifies `bd version` and `bd where`, then uses
@@ -233,7 +311,7 @@ For a target project you intend to adopt, review the side effects before
 authorizing Strand Weaver to run `bd init --non-interactive --quiet`: current
 Beads can create `.beads/`, update agent instructions, install hooks, and create
 a git commit in that target project. The globally linked Strand Weaver skill is the shared
-integration for Claude Code, Codex, Gemini, Antigravity, and OpenCode; this
+integration for Claude Code, Codex, Gemini, Antigravity, OpenCode, and Pi; this
 setup does not run Beads' separate `bd setup <harness>` recipes in this or other
 projects. Those upstream integrations are optional and outside this repository's
 machine-provisioning contract. Neither the skill nor setup treats a configured
@@ -377,6 +455,7 @@ agents-grimoire/
 ├── docs/          # Background research
 ├── instructions/  # Cross-CLI rules, such as the authority policy
 ├── licenses/      # Notices for vendored skills
+├── mcp/           # Optional Serena config installer
 ├── opencode/      # OpenCode config installer
 ├── skills/        # Skills, one directory each with a SKILL.md
 ├── souls/         # Personalities installed as global instructions
@@ -393,6 +472,12 @@ Verify the installer and Strand Weaver's static and live Beads contracts with:
 
 ```bash
 ./tests/verify.sh
+```
+
+Verification requires Python 3.11 or newer. To check Pi and Serena setup separately:
+
+```bash
+python3 tests/pi-serena-smoke.py
 ```
 
 The live ledger checks run in an isolated temporary git repository and are

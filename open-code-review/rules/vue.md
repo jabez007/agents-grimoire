@@ -1,3 +1,6 @@
+<!-- The opening instruction is adapted from Open Code Review v1.12.9 rule_docs/python.md, Apache-2.0. -->
+> Favor precision over recall. Raise an issue only when you are confident it is a real defect, and stay silent when the surrounding context is unclear. A false alarm costs more reviewer trust than a missed minor issue. Treat security and correctness findings as blocking, and style or idiom suggestions as non-blocking.
+
 These rules cover Vue 3 single-file components. Apply them to the template, script, and style blocks.
 
 #### Reactivity

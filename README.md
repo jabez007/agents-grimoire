@@ -384,6 +384,9 @@ built-in rules. The built-in rule for every `.ts`, `.js`, `.tsx`, `.jsx`, `.mjs`
 - `rules/vue.md` covers Vue 3 single-file components. OCR has no built-in Vue rule,
   so `.vue` files otherwise get its generic rule.
 
+Both rules open with the precision-over-recall instruction from OCR's Python and
+Go rules. Python files keep OCR's built-in rule, which has no framework checks.
+
 Both entries set `"merge_system_rule": false`, so the global rules never pull in
 OCR's built-in rule.
 
@@ -399,7 +402,8 @@ project rule that matches a file replaces the global rule for it. With
 the global one. Set it only for paths where you want OCR's built-in rule, such as
 `**/*.{tsx,jsx}` in a React project.
 
-`rules/ts_js.md` is adapted from OCR's `ts_js_tsx_jsx.md` under the
+`rules/ts_js.md` is adapted from OCR's `ts_js_tsx_jsx.md`, and the opening
+instruction in both rules from its `python.md`, under the
 [Apache License 2.0](licenses/open-code-review.txt).
 
 ## Skill sources

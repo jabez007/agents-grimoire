@@ -1,4 +1,6 @@
-<!-- Adapted from Open Code Review v1.12.9 rule_docs/ts_js_tsx_jsx.md, Apache-2.0. Changed: kept only the framework-neutral rules and reworded them. -->
+<!-- Adapted from Open Code Review v1.12.9 rule_docs/ts_js_tsx_jsx.md, Apache-2.0. Changed: kept only the framework-neutral rules, reworded them, and added the preamble from python.md. -->
+> Favor precision over recall. Raise an issue only when you are confident it is a real defect, and stay silent when the surrounding context is unclear. A false alarm costs more reviewer trust than a missed minor issue. Treat security and correctness findings as blocking, and style or idiom suggestions as non-blocking.
+
 #### Typos and spelling errors
 - Misspelled variable, function, class, or property names
 - Misspelled words in log or error messages that make them harder to read

@@ -28,6 +28,9 @@ class SetupTests(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin")
         for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR"):
             self.env.pop(name, None)
+        # Setup's python3 must be 3.11+, like the one running this test. The
+        # system python3 in /usr/bin can be older.
+        (self.bin / "python3").symlink_to(sys.executable)
         self.stub("pi", 'echo "pi mcp add <server>"')
         # Fail if setup starts Serena or installs any package.
         self.stub("uvx", "exit 99")

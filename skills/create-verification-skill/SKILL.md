@@ -3,6 +3,8 @@ name: create-verification-skill
 description: Generate and prove a project-local skill for driving real UI, CLI, or service behavior. Use when the user requests a reusable application verification workflow.
 disable-model-invocation: true
 metadata:
+  opencode/autoinvoke: "false"
+  opencode/slash: "true"
   origin: pstack
 ---
 

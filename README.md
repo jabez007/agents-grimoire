@@ -122,10 +122,14 @@ it only when it is empty. Setup preserves non-empty regular files and unrelated
 symlinks, then prints the policy import to add manually. Replace any condensed
 unslop guidance in personal instructions with that import so the hook supplies the
 current rules. Start a new Claude session after setup to load the changed instructions.
-Skills with `disable-model-invocation: true` remain manual-only. The authority policy
-separately requires the `unslop` writing reference on every task, including when its
-command is manual-only. Claude gets the reference from the hook; other CLIs read the
-registered skill file when its contents are absent from context.
+Claude skills with `disable-model-invocation: true` remain manual-only. The
+authority policy separately requires the `unslop` writing reference on every task,
+including when its command is manual-only. Claude gets the reference from the
+hook; other CLIs read the registered skill file when its contents are absent from
+context.
+For human documentation, the policy also requires reading `technical-writing`
+as a reference. Reading either reference does not invoke its command or authorize
+extra files.
 
 See Claude Code's documentation for
 [`CLAUDE.md` imports](https://code.claude.com/docs/en/memory#import-additional-files),
@@ -139,6 +143,10 @@ selected soul and the authority policy. Comment lines in the file record both so
 Each `none` run regenerates the copies, so rerun setup after editing either source.
 Setup upgrades a direct soul link from an earlier version, adopts a missing or empty
 file, and preserves anything else.
+
+Manual skills set `policy.allow_implicit_invocation: false` in `agents/openai.yaml`.
+Codex omits them from automatic skill guidance while keeping explicit `$skill-name`
+selection available.
 
 ### Pi
 
@@ -174,6 +182,28 @@ OpenCode loads the authority policy through the `instructions` list in
 `~/.config/opencode/opencode.json`. Setup adds the path with Python 3, keeps your other
 settings, and backs up the file before changing it. It leaves an `opencode.jsonc` or an
 unparseable file alone and prints the path to add yourself.
+
+Support targets current OpenCode 1.x and OpenCode 2. Update an old installation
+before investigating compatibility issues. Manual skills use string metadata
+`opencode/autoinvoke: "false"` and `opencode/slash: "true"`, alongside
+`disable-model-invocation: true`. OpenCode 2 hides them from automatic guidance
+and permits explicit selection. Stable 1.19.3 still advertises them automatically
+despite those fields. The authority policy tells the agent to wait for invocation,
+but this is not native enforcement. Setup adds no permission workaround.
+
+Native omission and explicit activation were verified with OpenCode 2
+`0.0.0-beta-19271`, installed as `@opencode-ai/cli` with the `opencode2` executable.
+The stable `opencode-ai` package and `opencode` executable remain a separate 1.x
+installation. The checks below should be repeated after client upgrades.
+
+This verifies OpenCode 2 skill invocation, not full setup compatibility. The
+tested beta loaded project `AGENTS.md` but omitted files from configured
+`instructions` lists in captured requests, using both global and project config.
+The existing setup helper uses that list for the authority policy. Full OpenCode
+2 setup support requires resolving this loading gap and checking the other
+configuration formats before migration. See the
+[OpenCode 2 instruction configuration](https://opencode.ai/v2/docs/instructions#configuration)
+for the documented behavior. Setup does not add a workaround for this beta.
 
 ### Gemini CLI and Antigravity
 
@@ -448,8 +478,11 @@ Those notices are retained separately because subtree extraction omits them.
 
 The complete import catalog, including other sources, is
 [subtrees.cfg](.devops/scripts/subtrees.cfg). Its entries specify upstream paths
-and update exceptions. Tracked imports, including ECC's two skill files, stay
-unmodified. The frozen `blast-radius`, `create-verification-skill`,
+and update exceptions. Tracked workflow bodies and supporting references,
+including ECC's two skill files, stay unmodified. The six manual skills carry
+local client invocation metadata in their frontmatter and Codex sidecars.
+Preserve those metadata overlays when updating from upstream.
+The frozen `blast-radius`, `create-verification-skill`,
 `deprecation-and-migration`, `idea-refine`, `security-review`, and
 `security-best-practices` entries are locally maintained adaptations. Other
 conflicts are settled by the authority policy or agent prompts.
@@ -510,11 +543,12 @@ returns proposed environment improvements without changing instructions or filin
 issues. Its `writing-for-agents` dependency covers instruction structure and skill
 discovery; `technical-writing` covers human documentation, and `unslop` reviews prose.
 
-The new `retro` and `writing-for-agents` imports are pinned snapshots, including
-supporting files and invocation metadata. They have no subtree ancestry yet and
-use `skip_update`. Refresh them by reviewing and copying the complete upstream
-directory, then update the pinned ref in `subtrees.cfg`. Creating subtree ancestry
-would require separate Git commits; setup does not create those commits.
+The new `retro` and `writing-for-agents` imports are pinned snapshots with
+supporting files. `retro` also carries local invocation metadata. They have no
+subtree ancestry yet and use `skip_update`. Refresh them by reviewing and copying
+the complete upstream directory. Preserve local invocation metadata, then update
+the pinned ref in `subtrees.cfg`. Creating subtree ancestry would require separate
+Git commits; setup does not create those commits.
 
 The pilot verification output is packaged under
 [`tests/fixtures/verify-grimoire`](tests/fixtures/verify-grimoire/SKILL.md).
@@ -533,6 +567,28 @@ concurrent transaction safety, or live rollout readiness.
 checks for routing, settled requirements, glossary compatibility, security-fix
 authority, and the new workflows. The automated suite checks packaging and real
 local operations; it does not grade model instruction-following.
+
+The manual skills are `blast-radius`, `create-verification-skill`,
+`improve-codebase-architecture`, `retro`, `technical-writing`, and `unslop`.
+`python3 tests/skill-contract-smoke.py` checks their Claude, Codex, and OpenCode
+metadata alignment. To check installed clients' native behavior, run:
+
+```bash
+python3 tests/skill-invocation-native.py
+# Or select one installed client:
+python3 tests/skill-invocation-native.py --client opencode2
+```
+
+These opt-in checks use temporary homes and projects with a localhost provider
+that rejects inference. They check automatic omission, an automatic control skill,
+and explicit expansion of all six skill bodies. The Claude check also verifies
+that the standing `unslop` hook works, then removes the fixture hook before
+checking explicit commands. The OpenCode 2 fixture supplies the authority policy
+through project `AGENTS.md`; it does not establish global setup compatibility.
+The checks require installed clients and permission to bind localhost sockets.
+They do not use account credentials, call a model, or prove
+that a model follows the instructions. Verified versions were Codex 0.163.0,
+Claude Code 2.1.304, and OpenCode 2 `0.0.0-beta-19271`.
 
 Start with a clean working tree and choose the source group to update:
 

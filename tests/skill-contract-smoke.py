@@ -66,9 +66,18 @@ class SkillContractTests(unittest.TestCase):
         for path in (PROJECT_ROOT / "skills").glob("*/SKILL.md"):
             frontmatter = path.read_text().split("---", 2)[1]
             metadata = path.parent / "agents/openai.yaml"
-            if "disable-model-invocation: true" in frontmatter and metadata.exists():
+            if "disable-model-invocation: true" in frontmatter:
                 with self.subTest(skill=path.parent.name):
+                    self.assertTrue(metadata.is_file(), "Missing Codex invocation policy")
                     self.assertRegex(metadata.read_text(), r"allow_implicit_invocation:\s*false\b")
+
+    def test_manual_workflows_have_consistent_opencode_metadata(self):
+        for path in (PROJECT_ROOT / "skills").glob("*/SKILL.md"):
+            frontmatter = path.read_text().split("---", 2)[1]
+            if "disable-model-invocation: true" in frontmatter:
+                with self.subTest(skill=path.parent.name):
+                    self.assertRegex(frontmatter, r'(?m)^  opencode/autoinvoke: "false"\s*$')
+                    self.assertRegex(frontmatter, r'(?m)^  opencode/slash: "true"\s*$')
 
 
 if __name__ == "__main__":

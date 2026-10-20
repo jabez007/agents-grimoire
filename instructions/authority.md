@@ -37,12 +37,15 @@ This applies even when its command is manual-only. Claude's prompt hook supplies
 the reference automatically. Review the actual draft before sending or writing
 it.
 
-Use `technical-writing` for human documentation and `writing-for-agents`, when
-installed, for instruction structure and discovery. Keep established project
-terminology, public identifiers, and language-specific code formatting. The
-deep-module vocabulary applies to module design; REST APIs and security trust
-boundaries keep their established names. Deployment checklists apply to the
-target environment, not every development setup.
+For human documentation, read and apply `technical-writing` as a writing
+reference when its contents are absent from context. Its command remains
+manual-only, just as the `unslop` command does. Reading these two standing
+references does not launch a separate workflow or authorize extra files.
+Use `writing-for-agents`, when installed, for instruction structure and discovery.
+Keep established project terminology, public identifiers, and language-specific
+code formatting. The deep-module vocabulary applies to module design; REST APIs
+and security trust boundaries keep their established names. Deployment checklists
+apply to the target environment, not every development setup.
 
 Change shared skills only during requested skill maintenance. A writing or
 retrospective task can propose improvements without applying them. A request

@@ -9,6 +9,10 @@ Use Claude Code's registered skill names and native loader. If it reports that
 a skill is already loaded, apply those instructions. Report loading failures
 accurately. Respect skills configured for manual invocation.
 
+Apply the authority policy's standing `unslop` and `technical-writing` references
+through its hook and file-reading rules. Their manual-only commands do not need
+automatic Skill tool invocation for the writing standards to apply.
+
 The UserPromptSubmit hook supplies the current unslop writing reference on every
 prompt. If the hook has not supplied it, read its registered SKILL.md directly.
 Apply its rules to responses and authored text, including text passed to tools.

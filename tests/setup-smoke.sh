@@ -27,6 +27,7 @@ grep -Fq 'Optional: Beads is not installed' "$SETUP_OUTPUT"
 grep -Fq 'Optional: Open Code Review is not installed' "$SETUP_OUTPUT"
 grep -Fq 'Setup complete!' "$SETUP_OUTPUT"
 test ! -e "$FAKE_HOME/.beads"
+test ! -e "$FAKE_HOME/.opencodereview"
 CLAUDE_WRAPPER="$FAKE_HOME/.claude/CLAUDE.md"
 test -f "$CLAUDE_WRAPPER"
 test ! -L "$CLAUDE_WRAPPER"
@@ -583,6 +584,7 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/ocr-warning.out" 2>&1
 grep -Fq 'Warning: Open Code Review delegation is unavailable' "$TEST_ROOT/ocr-warning.out"
 grep -Fq 'Setup complete' "$TEST_ROOT/ocr-warning.out"
+test ! -e "$FAKE_HOME/.opencodereview"
 unset OCR_TEST_IDENTITY OCR_TEST_RULE_EXIT
 
 OCR_INSTALL_LOG="$TEST_ROOT/ocr-install.log"
@@ -607,12 +609,40 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" OCR_TEST_GIT_VERSION=2.41.0 \
 grep -Fxq 'install -g @alibaba-group/open-code-review@1.12.9' "$OCR_INSTALL_LOG"
 test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
 grep -Fq 'Detected compatible Open Code Review CLI for delegation' "$TEST_ROOT/ocr-install.out"
-test ! -e "$FAKE_HOME/.opencodereview"
+# A compatible OCR gets the global rules. OCR resolves rule file paths relative
+# to ~/.opencodereview, so check them through the installed links.
+test "$(readlink "$FAKE_HOME/.opencodereview/rule.json")" = "$PROJECT_ROOT/open-code-review/rule.json"
+test "$(readlink "$FAKE_HOME/.opencodereview/rules")" = "$PROJECT_ROOT/open-code-review/rules"
+python3 - "$FAKE_HOME/.opencodereview" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+home = Path(sys.argv[1])
+rules = json.loads((home / "rule.json").read_text())["rules"]
+assert {rule["path"] for rule in rules} == {"**/*.vue", "**/*.{ts,js,tsx,jsx,mjs,cjs}"}
+for rule in rules:
+    assert rule["merge_system_rule"] is False, rule["path"]
+    assert (home / rule["rule"]).is_file(), rule["rule"]
+PY
 unlink "$FAKE_BIN/npm"
 ln -s /bin/false "$FAKE_BIN/npm"
+# A user's own global rule file is preserved, and neither rule path is linked.
+unlink "$FAKE_HOME/.opencodereview/rule.json"
+printf '%s\n' '{"rules": []}' >"$FAKE_HOME/.opencodereview/rule.json"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/ocr-preserve.out" 2>&1
+grep -Fq 'Setup complete' "$TEST_ROOT/ocr-preserve.out"
+grep -Fq "preserving existing path: $FAKE_HOME/.opencodereview/rule.json" "$TEST_ROOT/ocr-preserve.out"
+test ! -L "$FAKE_HOME/.opencodereview/rule.json"
+grep -Fqx '{"rules": []}' "$FAKE_HOME/.opencodereview/rule.json"
+
+# Once that file is moved aside, detection alone relinks the rules.
+rm "$FAKE_HOME/.opencodereview/rule.json"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/ocr-detect.out" 2>&1
 grep -Fq 'Setup complete' "$TEST_ROOT/ocr-detect.out"
+test "$(readlink "$FAKE_HOME/.opencodereview/rule.json")" = "$PROJECT_ROOT/open-code-review/rule.json"
 
 # Review-tool installation is opt-in, and an explicit failed install must not
 # report success.

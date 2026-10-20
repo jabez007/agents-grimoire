@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "path": "**/*.vue",
+      "rule": "rules/vue.md",
+      "merge_system_rule": false
+    },
+    {
+      "path": "**/*.{ts,js,tsx,jsx,mjs,cjs}",
+      "rule": "rules/ts_js.md",
+      "merge_system_rule": false
+    }
+  ]
+}

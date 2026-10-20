@@ -369,7 +369,38 @@ The reviewer uses `ocr delegate preview` for the requested Git scope, then
 the semantic analysis itself. Project checks and the existing review phases
 still run. Missing or failed OCR commands are reported as coverage gaps.
 Setup does not configure providers, install upstream agent plugins, or create
-project-local OCR configuration.
+project-local OCR configuration. It does link the global review rules below.
+
+#### Global review rules
+
+OCR checks rules in this order and uses the first match: `--rule`, the project's
+`.opencodereview/rule.json`, the global `~/.opencodereview/rule.json`, then its
+built-in rules. The built-in rule for every `.ts`, `.js`, `.tsx`, `.jsx`, `.mjs`, and
+`.cjs` file includes React and DOM checks, even in server code.
+[`open-code-review/`](open-code-review/) has a global `rule.json` that replaces it:
+
+- `rules/ts_js.md` covers the same file types. It keeps OCR's framework-neutral
+  checks and drops the React and DOM ones.
+- `rules/vue.md` covers Vue 3 single-file components. OCR has no built-in Vue rule,
+  so `.vue` files otherwise get its generic rule.
+
+Both entries set `"merge_system_rule": false`, so the global rules never pull in
+OCR's built-in rule.
+
+When setup detects a compatible OCR, it links `rule.json` and `rules/` into
+`~/.opencodereview`. OCR resolves the rule file paths relative to that directory.
+If either path already exists as a real file or directory, setup preserves it, links
+neither, and prints a warning. To use these rules, move your own `rule.json` aside
+and rerun setup.
+
+Put browser or server guidance in each project's `.opencodereview/rule.json`. A
+project rule that matches a file replaces the global rule for it. With
+`"merge_system_rule": true`, OCR adds its built-in rule, React checks included, not
+the global one. Set it only for paths where you want OCR's built-in rule, such as
+`**/*.{tsx,jsx}` in a React project.
+
+`rules/ts_js.md` is adapted from OCR's `ts_js_tsx_jsx.md` under the
+[Apache License 2.0](licenses/open-code-review.txt).
 
 ## Skill sources
 
@@ -454,8 +485,9 @@ agents-grimoire/
 ├── commands/      # Slash commands
 ├── docs/          # Background research
 ├── instructions/  # Cross-CLI rules, such as the authority policy
-├── licenses/      # Notices for vendored skills
+├── licenses/      # Notices for vendored skills and adapted rules
 ├── mcp/           # Optional Serena config installer
+├── open-code-review/  # Global Open Code Review rules
 ├── opencode/      # OpenCode config installer
 ├── skills/        # Skills, one directory each with a SKILL.md
 ├── souls/         # Personalities installed as global instructions

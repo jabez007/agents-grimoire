@@ -877,6 +877,34 @@ verify_ocr_cli() {
     ocr delegate rule --help &>/dev/null
 }
 
+OCR_RULES_SRC="$PROJECT_ROOT/open-code-review"
+OCR_HOME="$HOME/.opencodereview"
+
+# OCR reads global rules from ~/.opencodereview/rule.json and resolves the rule
+# file paths in it relative to that directory, so both entries are linked there.
+# A real file or directory at either path is the user's own configuration.
+# Preserve it and link neither, so the two never mix.
+link_ocr_rules() {
+  local name
+
+  if [ -e "$OCR_HOME" ] && [ ! -d "$OCR_HOME" ]; then
+    echo "Warning: Open Code Review rules not linked; $OCR_HOME is not a directory." >&2
+    return 0
+  fi
+  for name in rule.json rules; do
+    if [ -e "$OCR_HOME/$name" ] && [ ! -L "$OCR_HOME/$name" ]; then
+      echo "Warning: Open Code Review rules not linked; preserving existing path: $OCR_HOME/$name" >&2
+      echo "  Move that path aside and rerun setup to install: $OCR_RULES_SRC" >&2
+      return 0
+    fi
+  done
+
+  mkdir -p "$OCR_HOME"
+  for name in rule.json rules; do
+    ln -sfnv "$OCR_RULES_SRC/$name" "$OCR_HOME/$name"
+  done
+}
+
 if [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
   echo "Installing Open Code Review $OPEN_CODE_REVIEW_VERSION (explicitly requested)..."
   if ! npm install -g "@alibaba-group/open-code-review@$OPEN_CODE_REVIEW_VERSION"; then
@@ -889,6 +917,7 @@ fi
 if command -v ocr &>/dev/null; then
   if verify_ocr_git && verify_ocr_cli; then
     echo "Detected compatible Open Code Review CLI for delegation: $(ocr version)"
+    link_ocr_rules
   elif [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
     echo "Error: The requested Open Code Review install completed, but 'ocr' is incompatible or unhealthy in PATH." >&2
     echo "  Check npm's global bin directory, command resolution, and Git >= 2.41, then rerun setup." >&2

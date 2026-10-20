@@ -1,0 +1,5 @@
+interface:
+  display_name: "Create a Verification Skill"
+  short_description: "Generate and prove local application verification"
+policy:
+  allow_implicit_invocation: false

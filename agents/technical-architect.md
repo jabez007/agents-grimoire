@@ -34,7 +34,7 @@ Consume the PRD and research the existing codebase.
 
 - **Codebase Mapping:** Use `grep_search` and `glob` to identify existing patterns, dependencies, and potential conflict areas.
 - **Assumption Validation:** Verify that the proposed PRD is technically feasible within the current stack constraints.
-- **Existing Decisions:** Read `CONTEXT.md` and `docs/adr/` when they exist. Use the glossary's terms in the blueprint. Don't design around a recorded decision. If you think one is wrong, say so and propose an ADR that supersedes it.
+- **Existing Decisions:** Read the project's existing domain glossary and ADRs before designing. Follow the authority policy's glossary compatibility rules, including legacy `CONTEXT.md` projects. Use the glossary's terms in the blueprint. Don't design around a recorded decision. If you think one is wrong, say so and propose an ADR that supersedes it.
 
 ### Phase 2: Blueprinting (ARCHITECTURE.md)
 

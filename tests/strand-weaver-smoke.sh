@@ -48,7 +48,7 @@ require_text 'otherwise the PRD lists its workstreams in order for `technical-ar
 # shellcheck disable=SC2016
 require_text 'otherwise `plan.md` contains every step with its dependencies' "$TECHNICAL_ARCHITECT"
 # shellcheck disable=SC2016
-require_text 'Read `CONTEXT.md` and `docs/adr/` when they exist.' "$TECHNICAL_ARCHITECT"
+require_text 'Read the project'"'"'s existing domain glossary and ADRs before designing.' "$TECHNICAL_ARCHITECT"
 # shellcheck disable=SC2016
 require_text 'Never keep `plan.md` alongside an active Beads ledger.' "$TECHNICAL_ARCHITECT"
 require_text '  - Depends on: P1, P2' "$TECHNICAL_ARCHITECT"

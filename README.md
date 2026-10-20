@@ -93,8 +93,10 @@ To install that skill, move the conflicting path aside and rerun setup.
 
 Setup generates `~/.claude/CLAUDE.md` with an `@` import for
 [`claude/skill-loading.md`](claude/skill-loading.md). Soul activation adds a second import
-for the selected soul. The policy asks Claude to invoke all applicable skills through
-its native Skill tool and apply them together throughout the task.
+for the selected soul. The policy asks Claude to select the workflow for the requested
+result and load its supporting skills through the native Skill tool. The authority
+policy assigns discovery, interviewing, and PRD drafting to separate phases so that
+loading another skill does not repeat an interview.
 
 The wrapper also imports the authority policy. Setup appends that import to a managed
 wrapper from an earlier version. `forge-master` passes its subagent rules to every
@@ -120,7 +122,10 @@ it only when it is empty. Setup preserves non-empty regular files and unrelated
 symlinks, then prints the policy import to add manually. Replace any condensed
 unslop guidance in personal instructions with that import so the hook supplies the
 current rules. Start a new Claude session after setup to load the changed instructions.
-Skills with `disable-model-invocation: true` remain manual-only.
+Skills with `disable-model-invocation: true` remain manual-only. The authority policy
+separately requires the `unslop` writing reference on every task, including when its
+command is manual-only. Claude gets the reference from the hook; other CLIs read the
+registered skill file when its contents are absent from context.
 
 See Claude Code's documentation for
 [`CLAUDE.md` imports](https://code.claude.com/docs/en/memory#import-additional-files),
@@ -413,6 +418,13 @@ instruction in both rules from its `python.md`, under the
 `agent-handoff`, `strand-weaver`, and `incremental-implementation` are maintained
 in this repository rather than updated through Git subtrees.
 
+Two pilot adaptations are also maintained here: `create-verification-skill`
+from Lauren Tan and `deprecation-and-migration` from Addy Osmani. Their source
+revisions and frozen update entries are recorded in `subtrees.cfg`. The verification
+generator uses the project's local skill convention and keeps prerequisite fixes
+within the requested scope. The migration skill checks mixed-version writers and
+distinguishes application rollback from data recovery.
+
 The local [incremental-implementation skill](skills/incremental-implementation/SKILL.md)
 replaces the former Addy Osmani import with self-contained guidance for staged work.
 Its design draws on Addy's [incremental delivery](https://github.com/addyosmani/agent-skills/blob/main/skills/incremental-implementation/SKILL.md),
@@ -428,15 +440,54 @@ Those notices are retained separately because subtree extraction omits them.
 
 | Source | Included skills | Retained notice |
 | :--- | :--- | :--- |
-| [Matt Pocock](https://github.com/mattpocock/skills) | `tdd`, `diagnosing-bugs`, `improve-codebase-architecture`, `codebase-design`, `domain-modeling`, `grilling` | [MIT, Matt Pocock](licenses/mattpocock-skills.txt) |
-| [pstack, Lauren Tan](https://github.com/cursor/plugins/tree/main/pstack) | `technical-writing`, `unslop`, `blast-radius` | [MIT, Lauren Tan](licenses/pstack.txt) |
+| [Matt Pocock](https://github.com/mattpocock/skills) | `tdd`, `diagnosing-bugs`, `improve-codebase-architecture`, `codebase-design`, `domain-modeling`, `grilling`, `retro`, `writing-for-agents` | [MIT, Matt Pocock](licenses/mattpocock-skills.txt) |
+| [pstack, Lauren Tan](https://github.com/cursor/plugins/tree/main/pstack) | `technical-writing`, `unslop`, `blast-radius`, `create-verification-skill` | [MIT, Lauren Tan](licenses/pstack.txt) |
 | [ECC](https://github.com/affaan-m/ECC) | `api-design`, `deployment-patterns` | [MIT, Affaan Mustafa](licenses/ECC.txt) |
+| [Addy Osmani](https://github.com/addyosmani/agent-skills) | `idea-refine`, `deprecation-and-migration` | [MIT, Addy Osmani](licenses/addyosmani-agent-skills.txt) |
+| [GitHub](https://github.com/github/awesome-copilot) | `prd`, `security-review` | [MIT, GitHub](licenses/github-awesome-copilot.txt) |
 
 The complete import catalog, including other sources, is
 [subtrees.cfg](.devops/scripts/subtrees.cfg). Its entries specify upstream paths
-and update exceptions. ECC's two skill files are kept unmodified. Vendored skills
-aren't edited in place. Where one conflicts with another, the authority policy or the
-agent prompts settle it.
+and update exceptions. Tracked imports, including ECC's two skill files, stay
+unmodified. The frozen `blast-radius`, `create-verification-skill`, and
+`deprecation-and-migration` entries are locally maintained adaptations. Other
+conflicts are settled by the authority policy or agent prompts.
+
+The six Matt imports were reviewed together at
+[`5beb35b`](https://github.com/mattpocock/skills/commit/5beb35b040e3de97e54fa9e386d7e42d15c295c2).
+They use `GLOSSARY.md` for new domain glossaries. The authority policy preserves
+existing projects' `CONTEXT.md` and `CONTEXT-MAP.md` conventions without creating
+duplicate glossaries or renaming project files. The pstack writing pair was reviewed
+at [`88d4751`](https://github.com/cursor/plugins/commit/88d47514b82e7c44f00f2b2a72ff6dd12158038c).
+
+`retro` is a manual retrospective on the current or named coding session. It
+returns proposed environment improvements without changing instructions or filing
+issues. Its `writing-for-agents` dependency covers instruction structure and skill
+discovery; `technical-writing` covers human documentation, and `unslop` reviews prose.
+
+The new `retro` and `writing-for-agents` imports are pinned snapshots, including
+supporting files and invocation metadata. They have no subtree ancestry yet and
+use `skip_update`. Refresh them by reviewing and copying the complete upstream
+directory, then update the pinned ref in `subtrees.cfg`. Creating subtree ancestry
+would require separate Git commits; setup does not create those commits.
+
+The pilot verification output is packaged under
+[`tests/fixtures/verify-grimoire`](tests/fixtures/verify-grimoire/SKILL.md).
+`python3 tests/skill-pilot-smoke.py` copies it into a disposable project's local
+skill directory, drives the real setup script in an isolated home, and checks
+that evidence survives cleanup. Pi's discovery executable is a stub, so this
+does not prove that a live Pi runtime loads the installed instructions.
+
+The same command runs a SQLite migration pilot with separate old and new
+consumers. It demonstrates stale data from an unsynchronized old writer,
+compatible writes through a backfill and read cutover, a destructive contract
+step, and recovery from a backup. It does not establish production lock behavior,
+concurrent transaction safety, or live rollout readiness.
+
+[`tests/skill-scenarios.md`](tests/skill-scenarios.md) defines manual model-behavior
+checks for routing, settled requirements, glossary compatibility, security-fix
+authority, and the new workflows. The automated suite checks packaging and real
+local operations; it does not grade model instruction-following.
 
 Start with a clean working tree and choose the source group to update:
 

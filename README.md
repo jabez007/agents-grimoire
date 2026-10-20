@@ -449,9 +449,54 @@ Those notices are retained separately because subtree extraction omits them.
 The complete import catalog, including other sources, is
 [subtrees.cfg](.devops/scripts/subtrees.cfg). Its entries specify upstream paths
 and update exceptions. Tracked imports, including ECC's two skill files, stay
-unmodified. The frozen `blast-radius`, `create-verification-skill`, and
-`deprecation-and-migration` entries are locally maintained adaptations. Other
+unmodified. The frozen `blast-radius`, `create-verification-skill`,
+`deprecation-and-migration`, `idea-refine`, `security-review`, and
+`security-best-practices` entries are locally maintained adaptations. Other
 conflicts are settled by the authority policy or agent prompts.
+
+The deferred `frontend-design` update was reviewed at
+[`dbd4588`](https://github.com/anthropics/skills/commit/dbd4588f9e1033efb41dad4bef2f7947c8993d44)
+and imported without local edits. It allows a single type family, adds line-length
+guidance, and distinguishes motion that responds to an action from decorative
+animation. Its subject clarification applies when the brief lacks that context.
+
+The `idea-refine` adaptation was reviewed against
+[`aeac41d`](https://github.com/addyosmani/agent-skills/commit/aeac41d4d005999432bb7312f7ff06383a91d59d).
+It adopts the upstream workflow boundaries using this collection's `grilling`
+and `prd` skills. It reuses established discovery and each client's available
+tools. The upstream `interview-me` and `spec-driven-development` dependencies
+are not required. The added upstream rationalization table repeats existing
+guidance and is omitted.
+
+For security reviews, `security-best-practices` covers Python,
+JavaScript/TypeScript, and Go. The adapted `security-review` covers Java, PHP,
+Ruby, and Rust. Mixed-language reviews use both where relevant and return one
+report. General debugging does not activate either workflow. The adaptation is
+based on GitHub's
+[`613efc8`](https://github.com/github/awesome-copilot/commit/613efc8c21d9b3ce642dff361d17006cd9967e28).
+It replaces the static vulnerable-package watchlist and version-specific report
+examples with current advisory evidence. Language patterns are investigation
+leads that need a verified exploit path. Reviews propose fixes, while requests
+to fix findings authorize the scoped changes and verification.
+
+Both security workflows use the same
+[secret-scanning guidance](skills/security-best-practices/references/secret-scanning.md).
+They prefer the project's deterministic scanner, then investigate candidates and
+runtime disclosure paths. The optional Gitleaks runner emits finding locations
+without credential values or source excerpts. It distinguishes findings from
+failures and records the scan scope, scanner version, configuration, baseline,
+and coverage limits. It does not install scanners or change hooks, allowlists,
+or baselines. Gitleaks remains optional for setup and the skill collection.
+
+`security-best-practices` retains its upstream language references and adds the
+shared scanner reference and runner locally. Its reviewed source is
+[`49f948f`](https://github.com/openai/skills/commit/49f948faa9258a0c61caceaf225e179651397431).
+The import is frozen so upstream updates receive review alongside this addition.
+`python3 tests/secret-scanner-smoke.py` checks the runner's output boundary and
+failure handling. When Gitleaks is installed, it also runs disposable filesystem
+and Git-history fixtures. Set `GITLEAKS_BIN=/path/to/gitleaks` to select a test
+binary. Without it, the real scanner checks are reported as skipped. The runner
+was verified with Gitleaks 8.30.1. These tests do not establish model behavior.
 
 The six Matt imports were reviewed together at
 [`5beb35b`](https://github.com/mattpocock/skills/commit/5beb35b040e3de97e54fa9e386d7e42d15c295c2).

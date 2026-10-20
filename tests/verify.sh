@@ -15,5 +15,6 @@ python3 "$PROJECT_ROOT/tests/opencode-instructions-smoke.py"
 python3 "$PROJECT_ROOT/tests/pi-serena-smoke.py"
 python3 "$PROJECT_ROOT/tests/skill-contract-smoke.py"
 python3 "$PROJECT_ROOT/tests/skill-pilot-smoke.py"
+python3 "$PROJECT_ROOT/tests/secret-scanner-smoke.py"
 
 echo "verification: passed"

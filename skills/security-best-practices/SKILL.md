@@ -11,6 +11,13 @@ This skill provides a description of how to identify the language and frameworks
 
 This information, if present, can be used to write new secure by default code, or to passively detect major issues within existing code, or (if requested by the user) provide a vulnerability report and suggest fixes.
 
+## Secret exposure reviews
+
+When a requested review includes credentials or secret exposure, use the shared
+[scanner-first guidance](references/secret-scanning.md). Prefer the project's
+existing deterministic scanner, then investigate the findings and runtime exposure
+paths.
+
 ## Workflow
 
 The initial step for this skill is to identify ALL languages and ALL frameworks which you are being asked to use or already exist in the scope of the project you are working in. Focus on the primary core frameworks. Often you will want to identify both frontend and backend languages and frameworks.

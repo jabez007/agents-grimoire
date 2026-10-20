@@ -49,6 +49,12 @@ retrospective task can propose improvements without applying them. A request
 to fix a security finding authorizes the scoped fix; an audit alone does not.
 Check current advisories before declaring a dependency version safe.
 
+For requested security reviews, use `security-best-practices` for Python,
+JavaScript/TypeScript, and Go. Use `security-review` for Java, PHP, Ruby, and
+Rust. Mixed-language reviews use the relevant guidance for each component,
+trace shared trust boundaries, and return one report. General debugging does
+not trigger either security workflow.
+
 ## Files
 
 Write the files the task needs: the code, tests, and docs the user asked you to

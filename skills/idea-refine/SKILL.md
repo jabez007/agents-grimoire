@@ -1,11 +1,30 @@
 ---
 name: idea-refine
-description: Refines raw ideas into sharp, actionable concepts through structured divergent and convergent thinking. Use when an idea is still vague, when you need to stress-test assumptions before committing to a plan, or when you want to expand options before converging on one. Triggers on "ideate", "refine this idea", or "stress-test my plan".
+description: Explore alternatives and assumptions when a concrete product or feature idea is still open. Use for ideation and idea refinement before selecting a direction.
+metadata:
+  origin: addyosmani/agent-skills
 ---
 
 # Idea Refine
 
+## Overview
+
 Refines raw ideas into sharp, actionable concepts worth building through structured divergent and convergent thinking.
+
+## When to use
+
+Use this workflow to explore alternatives for an unsettled idea. If there is no
+concrete idea yet, clarify the problem, audience, and desired outcome first.
+Reuse answers already given in the conversation.
+
+When the user wants to challenge a proposed direction, use `grilling`. When the
+direction is settled and the user wants requirements documented, use `prd` and
+carry the discovery forward. A request to implement accepted requirements does
+not need another ideation or interview phase.
+
+This collection adapts Addy Osmani's
+[idea-refine skill](https://github.com/addyosmani/agent-skills/blob/aeac41d4d005999432bb7312f7ff06383a91d59d/skills/idea-refine/SKILL.md).
+The retained notice is in `licenses/addyosmani-agent-skills.txt` in this collection.
 
 ## How It Works
 
@@ -22,14 +41,9 @@ This skill is primarily an interactive dialogue. Invoke it with an idea, and the
 bash skills/idea-refine/scripts/idea-refine.sh
 ```
 
-**Trigger Phrases:**
-- "Help me refine this idea"
-- "Ideate on [concept]"
-- "Stress-test my plan"
-
 ## Output
 
-The final output is a markdown one-pager saved to `docs/ideas/[idea-name].md` (after user confirmation), containing:
+The final output is a markdown one-pager, containing:
 - Problem Statement
 - Recommended Direction
 - Key Assumptions
@@ -59,14 +73,14 @@ When the user invokes this skill with an idea (`$ARGUMENTS`), guide them through
 
 1. **Restate the idea** as a crisp "How Might We" problem statement. This forces clarity on what's actually being solved.
 
-2. **Ask 3-5 sharpening questions** — no more. Focus on:
+2. **Resolve material gaps** in what the conversation and project already establish. Ask only about missing information that affects the direction. Focus on:
    - Who is this for, specifically?
    - What does success look like?
    - What are the real constraints (time, tech, resources)?
    - What's been tried before?
    - Why now?
 
-   Use the `AskUserQuestion` tool to gather this input. Do NOT proceed until you understand who this is for and what success looks like.
+   Use the client's available question tool, or ask in conversation. Continue once the audience and success criteria are established.
 
 3. **Generate 5-8 idea variations** using these lenses:
    - **Inversion:** "What if we did the opposite?"
@@ -79,7 +93,7 @@ When the user invokes this skill with an idea (`$ARGUMENTS`), guide them through
 
    Push beyond what the user initially asked for. Create products people don't know they need yet.
 
-**If running inside a codebase:** Use `Glob`, `Grep`, and `Read` to scan for relevant context — existing architecture, patterns, constraints, prior art. Ground your variations in what actually exists. Reference specific files and patterns when relevant.
+**If running inside a codebase:** Use the client's search and file-reading tools to inspect relevant context — existing architecture, patterns, constraints, prior art. Ground your variations in what actually exists. Reference specific files and patterns when relevant.
 
 Read `frameworks.md` in this skill directory for additional ideation frameworks you can draw from. Use them selectively — pick the lens that fits the idea, don't run every framework mechanically.
 
@@ -137,7 +151,7 @@ Produce a concrete artifact — a markdown one-pager that moves work forward:
 
 **The "Not Doing" list is arguably the most valuable part.** Focus is about saying no to good ideas. Make the trade-offs explicit.
 
-Ask the user if they'd like to save this to `docs/ideas/[idea-name].md` (or a location of their choosing). Only save if they confirm.
+Present the one-pager in conversation. Save it when the user requests a file or invokes this skill by name. Reuse an existing idea document when appropriate. Honor a requested location, otherwise use `docs/ideas/[idea-name].md`.
 
 ### Anti-patterns to Avoid
 
@@ -163,7 +177,7 @@ Read `examples.md` in this skill directory for examples of what great ideation s
 - Yes-machining weak ideas instead of pushing back with specificity
 - Producing a plan without a "Not Doing" list
 - Ignoring existing codebase constraints when ideating inside a project
-- Jumping straight to Phase 3 output without running Phases 1 and 2
+- Reopening discovery that the conversation has already settled
 
 ## Verification
 

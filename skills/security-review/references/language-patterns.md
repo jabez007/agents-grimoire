@@ -1,221 +1,77 @@
-# Language-Specific Vulnerability Patterns
+# Language patterns
 
-Load the relevant section during Step 1 (Scope Resolution) after identifying languages.
+Read the section for the language in scope. These are investigation leads.
+Check the installed framework version and its documented defaults before
+reporting a finding. Trace attacker control and compensating controls across files.
 
----
+## Java
 
-## JavaScript / TypeScript (Node.js, React, Next.js, Express)
+For Spring applications, inspect the effective security filter chain and method
+security. Follow route matchers and authorization rules to sensitive operations.
+An exposed route is a finding only when its intended policy requires a restriction
+that the effective configuration fails to enforce.
 
-### Critical APIs/calls to flag
-```js
-eval()                    // arbitrary code execution
-Function('return ...')   // same as eval
-child_process.exec()     // command injection if user input reaches it
-fs.readFile              // path traversal if user controls path
-fs.writeFile             // path traversal if user controls path
-```
+Investigate SQL assembled from untrusted strings, native deserialization of
+untrusted objects, XML parser external-entity behavior, template evaluation,
+process execution, and file paths derived from requests. Follow actual parser
+configuration and parameter binding. For process execution, distinguish a shell
+command from an argument array and check executable-specific option injection.
 
-### Express.js specific
-```js
-// Missing helmet (security headers)
-const app = express()
-// Should have: app.use(helmet())
-
-// Body size limits missing (DoS)
-app.use(express.json())
-// Should have: app.use(express.json({ limit: '10kb' }))
-
-// CORS misconfiguration
-app.use(cors({ origin: '*' }))  // too permissive
-app.use(cors({ origin: req.headers.origin }))  // reflects any origin
-
-// Trust proxy without validation
-app.set('trust proxy', true)  // only safe behind known proxy
-```
-
-### React specific
-```jsx
-<div dangerouslySetInnerHTML={{ __html: userContent }} />  // XSS
-<a href={userUrl}>link</a>  // javascript: URL injection
-```
-
-### Next.js specific
-```js
-// Server Actions without auth
-export async function deleteUser(id) {   // missing: auth check
-  await db.users.delete(id)
-}
-
-// API Routes missing method validation
-export default function handler(req, res) {
-  // Should check: if (req.method !== 'POST') return res.status(405)
-  doSensitiveAction()
-}
-```
-
----
-
-## Python (Django, Flask, FastAPI)
-
-### Django specific
-```python
-# Raw SQL
-User.objects.raw(f"SELECT * FROM users WHERE name = '{name}'")  # SQLi
-
-# Missing CSRF
-@csrf_exempt  # Only OK for APIs with token auth
-
-# Debug mode in production
-DEBUG = True  # in settings.py — exposes stack traces
-
-# SECRET_KEY
-SECRET_KEY = 'django-insecure-...'  # must be changed for production
-
-# ALLOWED_HOSTS
-ALLOWED_HOSTS = ['*']  # too permissive
-```
-
-### Flask specific
-```python
-# Debug mode
-app.run(debug=True)  # never in production
-
-# Secret key
-app.secret_key = 'dev'  # weak
-
-# eval/exec with user input
-eval(request.args.get('expr'))
-
-# render_template_string with user input (SSTI)
-render_template_string(f"Hello {name}")  # Server-Side Template Injection
-```
-
-### FastAPI specific
-```python
-# Missing auth dependency
-@app.delete("/users/{user_id}")  # No Depends(get_current_user)
-async def delete_user(user_id: int):
-    ...
-
-# Arbitrary file read
-@app.get("/files/{filename}")
-async def read_file(filename: str):
-    return FileResponse(f"uploads/{filename}")  # path traversal
-```
-
----
-
-## Java (Spring Boot)
-
-### Spring Boot specific
-```java
-// SQL Injection
-String query = "SELECT * FROM users WHERE name = '" + name + "'";
-jdbcTemplate.query(query, ...);
-
-// XXE
-DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-// Missing: dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-
-// Deserialization
-ObjectInputStream ois = new ObjectInputStream(inputStream);
-Object obj = ois.readObject();  // only safe with allowlist
-
-// Spring Security — permitAll on sensitive endpoint
-.antMatchers("/admin/**").permitAll()
-
-// Actuator endpoints exposed
-management.endpoints.web.exposure.include=*  # in application.properties
-```
-
----
+Inspect management endpoints, debug behavior, and sensitive response fields under
+the target deployment profile. Configuration in an unused development profile
+does not establish production exposure.
 
 ## PHP
 
-```php
-// Direct user input in queries
-$result = mysql_query("SELECT * FROM users WHERE id = " . $_GET['id']);
+Trace request values into SQL, `include` or `require`, `eval`, shell execution,
+`unserialize`, file access, and redirects. Determine whether template rendering
+escapes for the output context. Check framework middleware before assuming an
+individual handler lacks authentication or CSRF protection.
 
-// File inclusion
-include($_GET['page'] . ".php");  // local/remote file inclusion
+For password handling, distinguish password verification from string equality.
+Strict equality alone does not replace a password-hashing and verification API.
+For dynamic variables or mass assignment, identify which security-relevant fields
+an attacker can actually overwrite.
 
-// eval
-eval($_POST['code']);
+Inspect upload storage, executable file handling, and session configuration in
+the target environment. Check symlinks and canonical path containment rather than
+treating a string prefix or filename sanitization as complete traversal protection.
 
-// extract() with user input
-extract($_POST);  // overwrites any variable
+## Ruby
 
-// Loose comparison
-if ($password == "admin") {}  // use === instead
+For Rails, trace untrusted strings into raw SQL, dynamic dispatch, rendering,
+redirects, and deserialization. Check strong parameters and authorization at the
+operation that changes a record. An ORM call is not proof that interpolated SQL
+is safe.
 
-// Unserialize
-unserialize($_COOKIE['data']);  // remote code execution
-```
+Inspect calls to `eval`, `send`, YAML loading, and object deserialization in
+context. Confirm whether the installed library permits construction of dangerous
+types. For redirects, check framework defaults and explicit external-host options
+before claiming an open redirect.
 
----
-
-## Go
-
-```go
-// Command injection
-exec.Command("sh", "-c", userInput)
-
-// SQL injection
-db.Query("SELECT * FROM users WHERE name = '" + name + "'")
-
-// Path traversal
-filePath := filepath.Join("/uploads/", userInput)  // sanitize userInput first
-
-// Insecure TLS
-http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
-
-// Goroutine leak / missing context cancellation
-go func() {
-  // No done channel or context
-  for { ... }
-}()
-```
-
----
-
-## Ruby on Rails
-
-```ruby
-# SQL injection (safe alternatives use placeholders)
-User.where("name = '#{params[:name]}'")  # VULNERABLE
-User.where("name = ?", params[:name])   # SAFE
-
-# Mass assignment without strong params
-@user.update(params[:user])  # should be params.require(:user).permit(...)
-
-# eval / send with user input
-eval(params[:code])
-send(params[:method])  # arbitrary method call
-
-# Redirect to user-supplied URL (open redirect)
-redirect_to params[:url]
-
-# YAML.load (allows arbitrary object creation)
-YAML.load(user_input)  # use YAML.safe_load instead
-```
-
----
+Review authentication, ownership checks, CSRF defenses, and escaping across routes,
+controllers, jobs, and views. Include background jobs that consume user-supplied
+payloads beyond the initial HTTP request.
 
 ## Rust
 
-```rust
-// Unsafe blocks — flag for manual review
-unsafe {
-    // Reason for unsafety should be documented
-}
+Review `unsafe` and foreign-function boundaries for documented invariants,
+input-controlled lengths, lifetimes, aliasing, and ownership. An `unsafe` block
+is not itself a vulnerability. Trace whether callers can violate its invariants.
 
-// Integer overflow (debug builds panic, release silently wraps)
-let result = a + b;  // use checked_add/saturating_add for financial math
+Investigate input-controlled panics, allocations, recursion, and arithmetic when
+they affect availability or authorization. Check panic strategy, request isolation,
+build profile, and overflow settings before claiming an impact. An `unwrap` on
+an internal invariant is not equivalent to a reachable denial of service.
 
-// Unwrap/expect in production code (panics on None/Err)
-let value = option.unwrap();  // prefer ? or match
+Follow paths, commands, SQL, HTTP destinations, and deserialization limits as in
+other languages. A Rust type system does not enforce application authorization.
+Identify the actual library and configuration rather than treating all binary
+or JSON deserialization as unsafe.
 
-// Deserializing arbitrary types
-serde_json::from_str::<serde_json::Value>(&user_input)  // generally safe
-// But: bincode::deserialize from untrusted input — can be exploited
-```
+## Mixed-language applications
+
+Use `security-best-practices` for Python, JavaScript/TypeScript, and Go components.
+Trace authentication context, serialization, ownership, and validation through
+language and service boundaries. Combine the findings and avoid duplicate reports
+for the same exploit path.

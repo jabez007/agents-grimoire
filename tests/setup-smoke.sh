@@ -25,6 +25,7 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 
 grep -Fq 'Optional: Beads is not installed' "$SETUP_OUTPUT"
 grep -Fq 'Optional: Open Code Review is not installed' "$SETUP_OUTPUT"
+test ! -e "$FAKE_HOME/.local/bin/gitleaks"
 grep -Fq 'Setup complete!' "$SETUP_OUTPUT"
 test ! -e "$FAKE_HOME/.beads"
 test ! -e "$FAKE_HOME/.opencodereview"
@@ -721,6 +722,47 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --install-review-tools --install-open-code-review --only=opencode none >"$TEST_ROOT/review-both.out" 2>&1
 test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
 unlink "$FAKE_BIN/git"
+
+# The security flag is independent of the review-tool flag. Stub only its
+# Python entry point here; security-tools-smoke.py exercises the real helper.
+SECURITY_INSTALL_LOG="$TEST_ROOT/security-install.log"
+REAL_SETUP_PYTHON="$(command -v python3)"
+export SECURITY_INSTALL_LOG REAL_SETUP_PYTHON
+cat >"$FAKE_BIN/python3" <<'SH'
+#!/usr/bin/env bash
+case "${1-}" in
+  */security/install-gitleaks.py)
+    printf '%s\n' "$*" >>"$SECURITY_INSTALL_LOG"
+    test "${SECURITY_INSTALL_FAIL:-0}" = 0 || exit 1
+    mkdir -p "$2"
+    printf '%s\n' '#!/bin/sh' 'echo 8.30.1' >"$2/gitleaks"
+    chmod +x "$2/gitleaks"
+    ;;
+  *) exec "$REAL_SETUP_PYTHON" "$@" ;;
+esac
+SH
+chmod +x "$FAKE_BIN/python3"
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" SECURITY_INSTALL_FAIL=1 \
+  "$PROJECT_ROOT/setup.sh" --install-security-tools --only=opencode none >"$TEST_ROOT/security-failed.out" 2>&1; then
+  echo "setup smoke test failed: a failed security-tool install reported success" >&2
+  exit 1
+fi
+grep -Fq 'Failed to install Gitleaks' "$TEST_ROOT/security-failed.out"
+test ! -e "$FAKE_HOME/.local/bin/gitleaks"
+: >"$REVIEW_INSTALL_LOG"
+: >"$OCR_INSTALL_LOG"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --install-security-tools --only=opencode none >"$TEST_ROOT/security-install.out" 2>&1
+test -x "$FAKE_HOME/.local/bin/gitleaks"
+grep -Fq "$PROJECT_ROOT/security/install-gitleaks.py $FAKE_HOME/.local/bin" "$SECURITY_INSTALL_LOG"
+grep -Fq "Add $FAKE_HOME/.local/bin to PATH" "$TEST_ROOT/security-install.out"
+test ! -s "$REVIEW_INSTALL_LOG"
+test ! -s "$OCR_INSTALL_LOG"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --install-review-tools --install-security-tools --only=opencode none >"$TEST_ROOT/review-security.out" 2>&1
+test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
+grep -Fq 'Installing the optional Gitleaks scanner' "$TEST_ROOT/review-security.out"
+unlink "$FAKE_BIN/python3"
 
 # Gemini also reads ~/.agents/skills, so Gemini setup links only the skills
 # missing there. Without a terminal on stdin, it consents to the skill-link

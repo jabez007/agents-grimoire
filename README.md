@@ -58,6 +58,7 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --skip=gemini none         # everything except Gemini
 ./setup.sh --install-beads none       # explicitly install/update the optional bd CLI
 ./setup.sh --install-review-tools none # install supported reviewer tools
+./setup.sh --install-security-tools none # install the optional Gitleaks scanner
 ./setup.sh --install-open-code-review none # install optional OCR delegation CLI
 ./setup.sh --only=pi --with-serena none # configure Pi with Serena
 ```
@@ -378,6 +379,34 @@ Install golangci-lint through its official binary or platform package-manager
 method; its maintainers do not recommend source installation. Project-owned tool
 versions and commands take precedence over this shared fallback toolset.
 
+### Security tools
+
+Install the optional secret scanner explicitly:
+
+```bash
+./setup.sh --install-security-tools none
+```
+
+This option requires Python 3.8 or newer. It downloads the official Gitleaks
+8.30.1 archive for Linux or macOS on x64 or ARM64, verifies its pinned SHA-256
+checksum, and installs the executable into `~/.local/bin`. It checks the downloaded
+executable's version before replacing an existing installation and reports when
+the directory needs to be added to `PATH`. A repeat run keeps the pinned version
+without downloading it again. Other platforms require a separate installation.
+
+Normal setup does not install Gitleaks. The flag is independent of
+`--install-review-tools`; combine them to install both toolsets. Semgrep, Bandit,
+and `govulncheck` remain under the existing review-tool option. Reviews prefer a
+project's existing scanner, and the skills do not install tools during an audit.
+This option installs the scanner without running scans or adding hooks or CI.
+
+The installer is [security/install-gitleaks.py](security/install-gitleaks.py).
+Its pinned checksums come from the
+[official 8.30.1 release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1).
+`python3 tests/security-tools-smoke.py` checks download failures, checksum and
+executable verification, supported platforms, upgrades, and repeat runs without
+network access. The setup smoke test checks flag routing and failure reporting.
+
 ### Open Code Review delegation
 
 The `paranoid-reviewer` agent can use [Open Code Review](https://github.com/alibaba/open-code-review)
@@ -519,7 +548,8 @@ runtime disclosure paths. The optional Gitleaks runner emits finding locations
 without credential values or source excerpts. It distinguishes findings from
 failures and records the scan scope, scanner version, configuration, baseline,
 and coverage limits. It does not install scanners or change hooks, allowlists,
-or baselines. Gitleaks remains optional for setup and the skill collection.
+or baselines. Gitleaks remains optional for setup and the skill collection;
+`setup.sh --install-security-tools none` installs it only when requested.
 
 `security-best-practices` retains its upstream language references and adds the
 shared scanner reference and runner locally. Its reviewed source is

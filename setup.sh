@@ -11,6 +11,7 @@
 #   setup.sh --skip=gemini none   # configure everything except the listed CLIs
 #   setup.sh --install-beads none # explicitly install/update the optional bd CLI
 #   setup.sh --install-review-tools none # install supported reviewer tools
+#   setup.sh --install-security-tools none # install the optional Gitleaks scanner
 #   setup.sh --install-open-code-review none # install optional OCR delegation CLI
 #   setup.sh --only=pi --with-serena none # configure Pi and the optional Serena MCP server
 #
@@ -18,6 +19,7 @@
 # --only and --skip accept comma-separated lists and cannot be combined.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
 # --install-review-tools authorizes isolated tools and a global npm OCR install.
+# --install-security-tools authorizes a pinned Gitleaks binary in ~/.local/bin.
 # --install-open-code-review authorizes a global npm install of the pinned OCR CLI.
 # --with-serena registers a pinned uvx command with usage reporting and dashboard disabled.
 #
@@ -566,6 +568,7 @@ SKIP_CLIS=()
 CLI_LIST_RESULT=()
 INSTALL_BEADS=false
 INSTALL_REVIEW_TOOLS=false
+INSTALL_SECURITY_TOOLS=false
 INSTALL_OPEN_CODE_REVIEW=false
 WITH_SERENA=false
 
@@ -635,6 +638,10 @@ while [ $# -gt 0 ]; do
     ;;
   --install-open-code-review)
     INSTALL_OPEN_CODE_REVIEW=true
+    shift
+    ;;
+  --install-security-tools)
+    INSTALL_SECURITY_TOOLS=true
     shift
     ;;
   --with-serena)
@@ -933,6 +940,34 @@ elif [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
 else
   echo "Optional: Open Code Review is not installed; the reviewer remains available."
   echo "  Install with --install-review-tools, or use --install-open-code-review for OCR alone."
+fi
+
+# --- 1.2 Optional security tools ---
+if [ "$INSTALL_SECURITY_TOOLS" = true ]; then
+  if ! command -v python3 &>/dev/null ||
+    ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
+    echo "Error: --install-security-tools requires Python 3.8 or newer." >&2
+    exit 1
+  fi
+  SECURITY_TOOL_BIN_DIR="$HOME/.local/bin"
+  SECURITY_TOOL_BIN_WAS_ON_PATH=false
+  case ":$PATH:" in
+  *":$SECURITY_TOOL_BIN_DIR:"*) SECURITY_TOOL_BIN_WAS_ON_PATH=true ;;
+  esac
+  echo "Installing the optional Gitleaks scanner (explicitly requested)..."
+  if ! python3 "$PROJECT_ROOT/security/install-gitleaks.py" "$SECURITY_TOOL_BIN_DIR"; then
+    echo "Error: Failed to install Gitleaks." >&2
+    exit 1
+  fi
+  PATH="$SECURITY_TOOL_BIN_DIR:$PATH"
+  export PATH
+  hash -r
+  if [ "$SECURITY_TOOL_BIN_WAS_ON_PATH" = false ]; then
+    echo "  Add $SECURITY_TOOL_BIN_DIR to PATH before using Gitleaks in a new shell."
+  fi
+elif ! command -v gitleaks &>/dev/null; then
+  echo "Optional: Gitleaks is not installed; project secret scanners can still be used."
+  echo "  Install with --install-security-tools, or provide your project's existing scanner."
 fi
 
 # --- 2. Select Primary Personality ---

@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Merge lifecycle hooks and import only the selected client's transcripts."""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+from contextlib import contextmanager
+
+from client_config import config_path, write_config
+
+MARKER = " # agents-grimoire: mempalace"
+EVENTS = ("Stop", "PreCompact", "SessionEnd")
+SUPPORTED = ("claude", "codex")
+
+
+def client_directory(client):
+    name, fallback = ("CLAUDE_CONFIG_DIR", ".claude") if client == "claude" else ("CODEX_HOME", ".codex")
+    return Path(os.environ.get(name) or Path.home() / fallback).expanduser()
+
+
+def transcript_roots(client):
+    root = client_directory(client)
+    return [root / "projects"] if client == "claude" else [root / "sessions", root / "archived_sessions"]
+
+
+def capture_target(client):
+    path = config_path(client).resolve()
+    if client == "codex":
+        import tomllib
+        config = tomllib.loads(path.read_text())
+        entry = config["mcp_servers"]["mempalace"]
+    else:
+        entry = json.loads(path.read_text())["mcpServers"]["mempalace"]
+    if entry.get("disabled") is True or entry.get("enabled") is False:
+        return None
+    command, arguments = entry.get("command"), entry.get("args", [])
+    if not isinstance(command, str) or Path(command).name != "mempalace-mcp" or "url" in entry:
+        raise ValueError("automatic capture needs a local mempalace-mcp entry; custom/remote registration was preserved")
+    if not isinstance(arguments, list) or any(not isinstance(value, str) for value in arguments):
+        raise ValueError("invalid MemPalace server arguments")
+    target_args = []
+    index = 0
+    while index < len(arguments):
+        flag = arguments[index]
+        if flag not in ("--transport", "--palace", "--backend") or index + 1 >= len(arguments):
+            raise ValueError("automatic capture cannot interpret custom MemPalace server arguments")
+        value = arguments[index + 1]
+        if flag == "--transport":
+            if value != "stdio":
+                raise ValueError("automatic capture requires local stdio transport")
+        else:
+            target_args.extend([flag, value])
+        index += 2
+    environment = entry.get("env", {})
+    if not isinstance(environment, dict) or any(not isinstance(value, str) for value in environment.values()):
+        raise ValueError("invalid MemPalace environment")
+    return target_args, {**os.environ, **environment, "ANONYMIZED_TELEMETRY": "false"}
+
+
+def state_directory():
+    root = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    directory = root / "agents-grimoire/mempalace"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return directory
+
+
+@contextmanager
+def capture_lock(wait):
+    path = state_directory() / "capture.lock"
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(descriptor, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def record(client, status):
+    descriptor = os.open(state_directory() / "capture.log", os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "a") as stream:
+        stream.write(json.dumps({"client": client, "status": status}) + "\n")
+
+
+def mine(client, executable, source, target):
+    arguments, environment = target
+    result = subprocess.run([executable, *arguments, "mine", str(source), "--mode", "convos"],
+                            env=environment, capture_output=True, timeout=3600)
+    if result.returncode:
+        record(client, "import failed; rerun setup to retry")
+        raise ValueError(f"MemPalace import failed for {client}: {source} (exit {result.returncode}); rerun setup to retry")
+
+
+def merge_hooks(client, executable):
+    path = client_directory(client) / ("settings.json" if client == "claude" else "hooks.json")
+    path = path.resolve()
+    original = path.read_bytes() if path.exists() else None
+    settings = json.loads(original) if original is not None else {}
+    if not isinstance(settings, dict):
+        raise ValueError("hook settings must be a JSON object")
+    hooks = settings.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        raise ValueError("hooks must be an object")
+    for event in EVENTS:
+        groups = hooks.setdefault(event, [])
+        if not isinstance(groups, list):
+            raise ValueError(f"{event} hook groups must be an array")
+        updated = []
+        for group in groups:
+            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+                raise ValueError(f"invalid {event} hook group")
+            remaining = []
+            for handler in group["hooks"]:
+                if not isinstance(handler, dict):
+                    raise ValueError(f"invalid {event} hook handler")
+                command = handler.get("command", "")
+                managed = handler.get("type") == "command" and isinstance(command, str) and command.endswith(MARKER)
+                if not managed:
+                    remaining.append(handler)
+            if remaining or not group["hooks"]:
+                updated.append({**group, "hooks": remaining})
+        command = shlex.join([sys.executable, str(Path(__file__).resolve()), "hook", client, executable, event]) + MARKER
+        updated.append({"hooks": [{"type": "command", "command": command,
+                                   "timeout": 3 if event == "SessionEnd" else 120}]})
+        hooks[event] = updated
+    if original is not None and json.loads(original) == settings:
+        print(f"  MemPalace auto-save hooks already configured for {client}")
+        return
+    rendered = (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode()
+    write_config(path, original, rendered, "mempalace")
+    print(f"  Configured MemPalace auto-save hooks for {client}: {path}")
+
+
+def setup(client, executable):
+    if client not in SUPPORTED:
+        print(f"  {client}: MCP configured; automatic capture is not supported, so no history was imported")
+        return
+    target = capture_target(client)
+    if target is None:
+        print(f"  {client}: existing MemPalace entry is disabled; hooks and import were skipped")
+        return
+    merge_hooks(client, executable)
+    if client == "codex":
+        print("  Codex: review and trust the installed hooks with /hooks before auto-save can run.")
+    roots = [root for root in transcript_roots(client)
+             if root.is_dir() and any(path.is_file() and not path.is_symlink() for path in root.rglob("*.jsonl"))]
+    if not roots:
+        print(f"  {client}: no existing transcripts found; hooks will capture future sessions")
+        return
+    with capture_lock(wait=True):
+        for root in roots:
+            print(f"  Importing {client} transcripts from {root}; MemPalace skips unchanged files. First use may download an embedding model.", flush=True)
+            mine(client, executable, root, target)
+    print(f"  Imported {client} transcript history; source files were left unchanged")
+
+
+def valid_transcript(client, path):
+    if path.is_symlink() or path.suffix != ".jsonl" or not path.is_file():
+        return False
+    resolved = path.resolve()
+    return any(resolved.is_relative_to(root.resolve()) for root in transcript_roots(client))
+
+
+def pending_files(client, executable, source):
+    identity = json.dumps([client, executable, str(source.absolute()), str(config_path(client))])
+    key = hashlib.sha256(identity.encode()).hexdigest()
+    directory = state_directory() / "pending"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    return directory / (key + ".pending"), directory / (key + ".lock")
+
+
+def enqueue(client, executable, source):
+    pending, _ = pending_files(client, executable, source)
+    descriptor = os.open(pending, os.O_CREAT | os.O_WRONLY, 0o600)
+    os.close(descriptor)
+
+
+def worker(client, executable, source, wait=False):
+    if not valid_transcript(client, source):
+        return
+    pending, lease_path = pending_files(client, executable, source)
+    descriptor = os.open(lease_path, os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(descriptor, "w") as lease:
+        while True:
+            try:
+                fcntl.flock(lease, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            except BlockingIOError:
+                return  # The active worker drains this transcript's pending saves.
+            try:
+                while pending.exists():
+                    pending.unlink(missing_ok=True)
+                    target = capture_target(client)
+                    if target is None:
+                        return
+                    try:
+                        with capture_lock(wait=True):
+                            mine(client, executable, source, target)
+                    except (OSError, ValueError, subprocess.SubprocessError):
+                        enqueue(client, executable, source)
+                        raise
+            finally:
+                fcntl.flock(lease, fcntl.LOCK_UN)
+            # Recheck after releasing the lease. A hook racing with shutdown
+            # either leaves work here or starts a new worker that takes the lease.
+            if not pending.exists():
+                return
+
+
+def hook(client, executable, event):
+    data = json.load(sys.stdin)
+    if not isinstance(data, dict):
+        raise ValueError("invalid hook input")
+    source = Path(data.get("transcript_path") or "")
+    if not valid_transcript(client, source) or data.get("stop_hook_active") is True:
+        return
+    enqueue(client, executable, source)
+    if event == "PreCompact":
+        worker(client, executable, source, wait=True)
+    else:
+        # SessionEnd has a short native timeout. Detach with no inherited pipes
+        # so capture can finish after the client exits. Stop uses the same path.
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "worker", client, executable, str(source)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["setup", "hook", "worker"])
+    parser.add_argument("client")
+    parser.add_argument("executable")
+    parser.add_argument("value", nargs="?")
+    args = parser.parse_args()
+    try:
+        if args.action == "setup":
+            setup(args.client, args.executable)
+        elif args.action == "hook":
+            hook(args.client, args.executable, args.value)
+        else:
+            worker(args.client, args.executable, Path(args.value))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        if args.action == "setup":
+            raise
+        record(args.client, "auto-save failed; rerun setup or retry the transcript import")
+    finally:
+        if args.action == "hook":
+            print("{}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        sys.exit(f"Cannot configure MemPalace capture: {error}")

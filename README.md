@@ -61,6 +61,7 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --install-security-tools none # install the optional Gitleaks scanner
 ./setup.sh --install-open-code-review none # install optional OCR delegation CLI
 ./setup.sh --only=pi --with-serena none # configure Pi with Serena
+./setup.sh --install-mempalace --with-mempalace none # install and register MemPalace
 ```
 
 Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex`, `opencode`, and `pi`.
@@ -311,6 +312,91 @@ and [Antigravity's MCP configuration](https://antigravity.google/docs/mcp).
 Restart your client after configuration and check its MCP server list. For Pi, run
 `pi mcp list` or use `/mcp`. `disconnect` removes soul configuration only. To remove
 Serena, delete its server entry from the relevant client configuration.
+
+### MemPalace
+
+[MemPalace](https://github.com/MemPalace/mempalace) provides searchable memory
+through a local MCP server. Install the pinned package and enable it for the
+installed, selected clients:
+
+```bash
+./setup.sh --install-mempalace --with-mempalace none
+./setup.sh --only=claude --install-mempalace --with-mempalace none
+```
+
+The flags are independent. `--install-mempalace` installs
+[`mempalace==3.11.0`](https://pypi.org/project/mempalace/3.11.0/) from PyPI in an
+isolated uv tool environment, with executables in `~/.local/bin`. It requires
+`uv` and Python 3.11 or newer, uses that interpreter without downloading another
+Python, and skips installation when the expected CLI and server already exist.
+Setup reports when the directory needs to be added to `PATH`.
+
+`--with-mempalace` requires Python 3.11 or newer and the tested MemPalace 3.11.0
+CLI and `mempalace-mcp` in `PATH`, or the combined installation above. It registers
+an absolute executable path with `--transport stdio`. It uses the same six user
+configuration locations listed under Serena, respects `--only` and `--skip`,
+and honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `PI_CODING_AGENT_DIR`.
+Pi requires native MCP support.
+The OpenCode entry uses the supported 1.x configuration format; the OpenCode 2
+setup limitations described above still apply. An existing OpenCode 2
+`mcp.servers` layout is preserved and requires manual configuration.
+
+For Claude Code and Codex, `--with-mempalace` also installs auto-save hooks and
+imports existing transcripts. Claude imports `<claude-profile>/projects`.
+Codex imports `<codex-profile>/sessions` and `<codex-profile>/archived_sessions`.
+The profiles default to `~/.claude` and `~/.codex`, respectively. The Claude-only
+example above leaves Codex and OpenCode configuration and history untouched.
+Selection does not remove earlier registrations or memories from other clients.
+
+Setup merges hooks into Claude's `settings.json` or Codex's `hooks.json`,
+preserving personal hooks and the existing `unslop` hook. Auto-save runs on
+`Stop`, `PreCompact`, and `SessionEnd`. Stop and SessionEnd saves run in the
+background. **In Codex, review and trust the installed hooks through `/hooks`
+before auto-save can run.** See the [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks).
+Gemini, Antigravity, OpenCode, and Pi receive MCP registration only. Setup reports
+that automatic capture is unavailable and imports none of their history.
+
+Imports use MemPalace's conversation importer, leave source files unchanged,
+and can create the memory store and download an embedding model on first use.
+MemPalace skips unchanged transcripts on repeat imports and tracks progress so
+you can rerun setup after a failed import. No separate `mempalace init` is needed
+for this transcript workflow. Project ingestion remains a separate choice.
+Memory stays in the configured MemPalace store, outside this repository.
+Beads and project documents keep their existing responsibilities.
+
+Setup preserves existing MemPalace entries and disabled state. For Claude and
+Codex capture, local `mempalace-mcp` entries can supply `--palace`, `--backend`,
+and environment values. Disabled entries skip hooks and import. Custom commands,
+remote connections, or unsupported arguments cause capture setup to stop with
+an explanation, preserving the registration. New entries disable Chroma telemetry.
+Setup backs up changed files and preserves unrelated settings and symlinks.
+Reruns add no duplicate entries or managed hooks. Invalid JSON or TOML and
+OpenCode `.jsonc` configurations require manual configuration.
+
+Restart the configured client and check its MCP server list. Auto-save failures
+record a generic status in
+`${XDG_STATE_HOME:-~/.local/state}/agents-grimoire/mempalace/capture.log` without
+transcript content. Rerun setup to retry history imports. `disconnect` leaves
+MemPalace configuration in place. To disconnect it, remove its MCP entry and
+the hooks marked `# agents-grimoire: mempalace` from that client's settings.
+
+`python3 tests/mempalace-smoke.py` checks installation, configuration, capture,
+selection, and repeat imports in isolated homes without network access.
+For an installed MemPalace 3.11.0 runtime, run the additional storage checks:
+
+```bash
+python3 tests/mempalace-native.py --bin-dir ~/.local/bin
+```
+
+These checks use synthetic transcripts, temporary SQLite storage, and a local
+fake embedding endpoint. They do not read your history or download a model.
+
+MemPalace 3.11.0 was also exercised through real uv installation, repeat setup,
+and MCP `initialize` and `tools/list` calls in an isolated home. Codex and Claude
+recognized the generated registrations, and OpenCode 1.x connected to the server.
+Codex also recognized all three generated hooks and required explicit trust.
+Gemini, Antigravity, and Pi have configuration-fixture coverage, without live
+client verification. These checks do not assess memory retrieval quality.
 
 ### Beads
 
@@ -672,7 +758,7 @@ agents-grimoire/
 ├── docs/          # Background research
 ├── instructions/  # Cross-CLI rules, such as the authority policy
 ├── licenses/      # Notices for vendored skills and adapted rules
-├── mcp/           # Optional Serena config installer
+├── mcp/           # Optional Serena and MemPalace config installers
 ├── open-code-review/  # Global Open Code Review rules
 ├── opencode/      # OpenCode config installer
 ├── skills/        # Skills, one directory each with a SKILL.md

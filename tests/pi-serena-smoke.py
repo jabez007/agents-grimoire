@@ -26,7 +26,7 @@ class SetupTests(unittest.TestCase):
         self.home.mkdir()
         self.bin.mkdir()
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin")
-        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR"):
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
         # Setup's python3 must be 3.11+, like the one running this test. The
         # system python3 in /usr/bin can be older.
@@ -168,7 +168,7 @@ class SerenaConfigTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.home = Path(self.temporary.name)
         self.env = dict(os.environ, HOME=str(self.home))
-        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR"):
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
 
     def install(self, cli, success=True):

@@ -3,12 +3,10 @@
 
 import copy
 import json
-import os
-from pathlib import Path
 import re
-import shutil
 import sys
-import tempfile
+
+from client_config import config_path, write_config
 
 
 # Serena v2.0.0. Pin the commit so a moved tag cannot change the installed code.
@@ -37,16 +35,6 @@ def without_dashboard(arguments):
 
 
 def configuration(cli, uvx):
-    home = Path.home()
-    pi_home = Path(os.environ.get("PI_CODING_AGENT_DIR") or home / ".pi/agent").expanduser()
-    paths = {
-        "claude": home / ".claude.json",
-        "codex": Path(os.environ.get("CODEX_HOME") or home / ".codex") / "config.toml",
-        "gemini": home / ".gemini/settings.json",
-        "antigravity": home / ".gemini/config/mcp_config.json",
-        "opencode": home / ".config/opencode/opencode.json",
-        "pi": pi_home / "mcp.json",
-    }
     context = {"claude": "claude-code", "codex": "codex", "antigravity": "antigravity"}.get(cli, "ide")
     args = ["--from", SERENA_SOURCE, "serena", "start-mcp-server", "--context", context]
     if cli != "antigravity":
@@ -60,7 +48,7 @@ def configuration(cli, uvx):
             "type": "local", "command": [uvx, *args], "enabled": True,
             "timeout": 120000, "environment": {USAGE_ENV: "false"},
         }
-    return paths[cli], entry
+    return config_path(cli), entry
 
 
 def toml_value(value):
@@ -120,25 +108,6 @@ def update_codex_arguments(text, expected, arguments):
     raise ValueError("cannot safely update Serena's TOML arguments; add --enable-web-dashboard false manually")
 
 
-def write_config(path, original, rendered):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if original is not None:
-        descriptor, backup = tempfile.mkstemp(prefix=path.name + ".before-serena-", dir=path.parent)
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(original)
-        print(f"  Backed up config: {backup}")
-    descriptor, temporary = tempfile.mkstemp(prefix="." + path.name + ".", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(rendered)
-        if original is not None:
-            shutil.copymode(path, temporary)
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-
-
 def install(cli, uvx):
     path, entry = configuration(cli, uvx)
     # Follow a dotfiles symlink and replace its target atomically.
@@ -191,7 +160,7 @@ def install(cli, uvx):
                 rendered = update_codex_arguments(rendered, expected, updated[arguments_key])
         else:
             rendered = json.dumps(expected, indent=2, ensure_ascii=False) + "\n"
-        write_config(path, original, rendered.encode("utf-8"))
+        write_config(path, original, rendered.encode("utf-8"), "serena")
         print(f"  Disabled Serena usage reporting and dashboard for {cli}, preserving other settings: {path}")
         return
 
@@ -207,7 +176,7 @@ def install(cli, uvx):
     else:
         servers["serena"] = entry
         rendered = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
-    write_config(path, original, rendered.encode("utf-8"))
+    write_config(path, original, rendered.encode("utf-8"), "serena")
     print(f"  Configured Serena for {cli}, usage reporting and dashboard disabled: {path}")
 
 

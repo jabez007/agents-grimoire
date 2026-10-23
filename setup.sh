@@ -14,6 +14,7 @@
 #   setup.sh --install-security-tools none # install the optional Gitleaks scanner
 #   setup.sh --install-open-code-review none # install optional OCR delegation CLI
 #   setup.sh --only=pi --with-serena none # configure Pi and the optional Serena MCP server
+#   setup.sh --install-mempalace --with-mempalace none # install and enable MemPalace
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
 # --only and --skip accept comma-separated lists and cannot be combined.
@@ -22,6 +23,8 @@
 # --install-security-tools authorizes a pinned Gitleaks binary in ~/.local/bin.
 # --install-open-code-review authorizes a global npm install of the pinned OCR CLI.
 # --with-serena registers a pinned uvx command with usage reporting and dashboard disabled.
+# --install-mempalace installs a pinned isolated uv tool.
+# --with-mempalace registers it and enables supported hooks and transcript import.
 #
 # Without a terminal (CI, redirected stdin) the script never prompts and the
 # personality is left unchanged. Pass the personality positionally to configure
@@ -571,6 +574,9 @@ INSTALL_REVIEW_TOOLS=false
 INSTALL_SECURITY_TOOLS=false
 INSTALL_OPEN_CODE_REVIEW=false
 WITH_SERENA=false
+INSTALL_MEMPALACE=false
+WITH_MEMPALACE=false
+MEMPALACE_VERSION="3.11.0"
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
 # rather than echoing, so an unknown name can exit the script instead of only
@@ -648,6 +654,14 @@ while [ $# -gt 0 ]; do
     WITH_SERENA=true
     shift
     ;;
+  --install-mempalace)
+    INSTALL_MEMPALACE=true
+    shift
+    ;;
+  --with-mempalace)
+    WITH_MEMPALACE=true
+    shift
+    ;;
   --)
     shift
     while [ $# -gt 0 ]; do
@@ -710,9 +724,38 @@ if [ "$WITH_SERENA" = true ]; then
     echo "Error: --with-serena requires Python 3.11 or newer." >&2
     exit 1
   fi
+fi
+
+verify_mempalace() {
+  [ -x "$1" ] && [ -x "$2" ] &&
+    [ "$("$1" --version 2>/dev/null)" = "MemPalace $MEMPALACE_VERSION" ]
+}
+
+if [ "$INSTALL_MEMPALACE" = true ] || [ "$WITH_MEMPALACE" = true ]; then
+  if ! command -v python3 &>/dev/null || ! python3 -c 'import tomllib' &>/dev/null; then
+    echo "Error: MemPalace setup requires Python 3.11 or newer." >&2
+    exit 1
+  fi
+  if [ "$INSTALL_MEMPALACE" = true ]; then
+    if ! command -v uv &>/dev/null; then
+      echo "Error: --install-mempalace requires uv in PATH." >&2
+      exit 1
+    fi
+  else
+    MEMPALACE_CLI="$(command -v mempalace || true)"
+    MEMPALACE_SERVER="$(command -v mempalace-mcp || true)"
+    if ! verify_mempalace "$MEMPALACE_CLI" "$MEMPALACE_SERVER"; then
+      echo "Error: --with-mempalace requires MemPalace $MEMPALACE_VERSION and mempalace-mcp in PATH." >&2
+      echo "  Install them separately, or add --install-mempalace." >&2
+      exit 1
+    fi
+  fi
+fi
+
+if [ "$WITH_SERENA" = true ] || [ "$WITH_MEMPALACE" = true ]; then
   if cli_enabled pi && command -v pi &>/dev/null; then
     if ! PI_MCP_HELP=$(pi mcp --help 2>&1) || [[ "$PI_MCP_HELP" != *'mcp add'* ]]; then
-      echo "Error: Pi needs native MCP support for --with-serena. Update Pi and rerun setup." >&2
+      echo "Error: Pi needs native MCP support for optional MCP setup. Update Pi and rerun setup." >&2
       exit 1
     fi
   fi
@@ -968,6 +1011,35 @@ if [ "$INSTALL_SECURITY_TOOLS" = true ]; then
 elif ! command -v gitleaks &>/dev/null; then
   echo "Optional: Gitleaks is not installed; project secret scanners can still be used."
   echo "  Install with --install-security-tools, or provide your project's existing scanner."
+fi
+
+# --- 1.3 Optional MemPalace runtime ---
+if [ "$INSTALL_MEMPALACE" = true ]; then
+  MEMPALACE_BIN_DIR="$HOME/.local/bin"
+  MEMPALACE_CLI="$MEMPALACE_BIN_DIR/mempalace"
+  MEMPALACE_SERVER="$MEMPALACE_BIN_DIR/mempalace-mcp"
+  if verify_mempalace "$MEMPALACE_CLI" "$MEMPALACE_SERVER"; then
+    echo "MemPalace $MEMPALACE_VERSION already installed: $MEMPALACE_BIN_DIR"
+  else
+    echo "Installing MemPalace $MEMPALACE_VERSION (explicitly requested)..."
+    if ! UV_TOOL_BIN_DIR="$MEMPALACE_BIN_DIR" uv tool install --upgrade \
+      --python "$(command -v python3)" --no-python-downloads \
+      --default-index https://pypi.org/simple "mempalace==$MEMPALACE_VERSION"; then
+      echo "Error: Failed to install MemPalace with uv." >&2
+      exit 1
+    fi
+    if ! verify_mempalace "$MEMPALACE_CLI" "$MEMPALACE_SERVER"; then
+      echo "Error: MemPalace installation did not provide the expected CLI and MCP executable." >&2
+      exit 1
+    fi
+  fi
+  case ":$PATH:" in
+  *":$MEMPALACE_BIN_DIR:"*) ;;
+  *) echo "  Add $MEMPALACE_BIN_DIR to PATH before using MemPalace in a new shell." ;;
+  esac
+  PATH="$MEMPALACE_BIN_DIR:$PATH"
+  export PATH
+  hash -r
 fi
 
 # --- 2. Select Primary Personality ---
@@ -1630,6 +1702,19 @@ if [ "$WITH_SERENA" = true ]; then
     command -v "$serena_command" &>/dev/null || continue
     python3 "$PROJECT_ROOT/mcp/install-serena.py" "$serena_cli" "$(command -v uvx)"
   done
+fi
+
+# MemPalace activation includes supported hooks and selected-client backfill.
+if [ "$WITH_MEMPALACE" = true ]; then
+  for mempalace_cli in codex gemini claude antigravity opencode pi; do
+    cli_enabled "$mempalace_cli" || continue
+    mempalace_command="$mempalace_cli"
+    [ "$mempalace_cli" != antigravity ] || mempalace_command=agy
+    command -v "$mempalace_command" &>/dev/null || continue
+    python3 "$PROJECT_ROOT/mcp/install-mempalace.py" "$mempalace_cli" "$MEMPALACE_SERVER"
+    python3 "$PROJECT_ROOT/mcp/mempalace_capture.py" setup "$mempalace_cli" "$MEMPALACE_CLI"
+  done
+  echo "MemPalace setup complete. Restart the selected clients to load MCP and auto-save hooks."
 fi
 
 # --- 3. Prune Stale Links ---

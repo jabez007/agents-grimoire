@@ -19,6 +19,11 @@ Agents, skills, souls, and commands for AI coding CLIs, kept in one repository.
 - **Skills** (`skills/`). Instructions a CLI loads into the current session when a task
   matches the skill's description. Some are maintained here and some are vendored from
   other authors. See [Skill sources](#skill-sources).
+- **Engineering baseline** ([`instructions/baseline.md`](instructions/baseline.md)).
+  Engineering practices that apply under every soul: a design note before code,
+  leaving less tech debt than the task found, and reporting checks that ran. Setup
+  installs it ahead of the soul, so a soul adds voice and focus on top of it. A
+  project's own `AGENTS.md` adds stack conventions and project facts.
 - **Souls** (`souls/`). Optional personalities that setup installs as each CLI's global
   instructions: `cipher`, `faolan`, `gilfoyle`, `kernel`, and `trace`.
 - **Authority policy** ([`instructions/authority.md`](instructions/authority.md)). The
@@ -81,11 +86,13 @@ Both flags take comma-separated lists and cannot be combined.
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
 
-Activating a soul also links it to `~/.agents/AGENTS.md`. That path is the cross-CLI
+Activating a soul also writes `~/.agents/AGENTS.md`. That path is the cross-CLI
 AGENTS.md convention, not any one CLI's file. Codex reads its own instructions from
 `~/.codex/AGENTS.md`, and `~/.agents/skills/` is where Codex finds skills. So setup
 writes the shared file whenever a soul is activated, and `--only` and `--skip` never
-withhold it.
+withhold it. The file is a generated copy of the baseline, the soul, and the authority
+policy, like the Codex file. A `none` run regenerates a managed copy and upgrades a
+soul link from an earlier version, but it doesn't create the file when it's absent.
 
 When a skill destination is an existing directory or regular file, setup preserves
 it and reports that the skill was not linked. The run ends with a warning summary.
@@ -100,8 +107,9 @@ result and load its supporting skills through the native Skill tool. The authori
 policy assigns discovery, interviewing, and PRD drafting to separate phases so that
 loading another skill does not repeat an interview.
 
-The wrapper also imports the authority policy. Setup appends that import to a managed
-wrapper from an earlier version. `forge-master` passes its subagent rules to every
+The wrapper also imports the engineering baseline, ahead of the soul, and the
+authority policy. Setup appends either import when a managed wrapper from an earlier
+version lacks it. `forge-master` passes its subagent rules to every
 executor it dispatches.
 
 Claude setup requires Python 3. It merges a `UserPromptSubmit` command hook into
@@ -141,8 +149,9 @@ and [`UserPromptSubmit` hooks](https://code.claude.com/docs/en/hooks#userprompts
 ### Codex
 
 Codex can't import files, so setup generates `~/.codex/AGENTS.md` with copies of the
-selected soul and the authority policy. Comment lines in the file record both sources.
-Each `none` run regenerates the copies, so rerun setup after editing either source.
+engineering baseline, the selected soul, and the authority policy, in that order.
+Comment lines in the file record the sources. Each `none` run regenerates the copies,
+so rerun setup after editing any source.
 Setup upgrades a direct soul link from an earlier version, adopts a missing or empty
 file, and preserves anything else.
 
@@ -160,7 +169,7 @@ separately, then run:
 ./setup.sh --only=pi faolan
 ```
 
-Setup copies the soul and authority policy into `~/.pi/agent/AGENTS.md`, using the
+Setup copies the baseline, soul, and authority policy into `~/.pi/agent/AGENTS.md`, using the
 same refresh and preservation rules as Codex. It links skills into Pi's own skills
 directory and converts commands into [prompt templates](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/prompt-templates.md),
 including `/commit`. Templates ask Pi to run the Git context commands because Pi
@@ -180,8 +189,8 @@ imports. Setup adopts a missing or empty regular file, preserves unrelated files
 symlinks, and keeps an existing soul link unchanged on `none`. Selecting a soul replaces
 the wrapper with the usual direct link. `disconnect` removes either managed form.
 
-OpenCode loads the authority policy through the `instructions` list in
-`~/.config/opencode/opencode.json`. Setup adds the path with Python 3, keeps your other
+OpenCode loads the engineering baseline and the authority policy through the
+`instructions` list in `~/.config/opencode/opencode.json`. Setup adds the paths with Python 3, keeps your other
 settings, and backs up the file before changing it. It leaves an `opencode.jsonc` or an
 unparseable file alone and prints the path to add yourself.
 
@@ -201,7 +210,7 @@ installation. The checks below should be repeated after client upgrades.
 This verifies OpenCode 2 skill invocation, not full setup compatibility. The
 tested beta loaded project `AGENTS.md` but omitted files from configured
 `instructions` lists in captured requests, using both global and project config.
-The existing setup helper uses that list for the authority policy. Full OpenCode
+The existing setup helper uses that list for the baseline and the authority policy. Full OpenCode
 2 setup support requires resolving this loading gap and checking the other
 configuration formats before migration. See the
 [OpenCode 2 instruction configuration](https://opencode.ai/v2/docs/instructions#configuration)
@@ -221,10 +230,10 @@ Antigravity setup links skills only into Antigravity's own directories, not into
 `~/.gemini/skills/`, because Gemini reads that directory too.
 
 Both CLIs read `~/.gemini/GEMINI.md`, so setup generates one file there with copies of
-the soul and the authority policy, the same way it does for Codex. Imports won't work
+the baseline, the soul, and the authority policy, the same way it does for Codex. Imports won't work
 here. Gemini refuses imports from outside `~/.gemini`, and Antigravity uses a different
 import syntax. Setup refreshes the copies when either CLI is configured. Rerun setup
-after editing a soul or the policy. The soul belongs to the Gemini row, so a run limited
+after editing a soul, the baseline, or the policy. The soul belongs to the Gemini row, so a run limited
 to Antigravity refreshes the copies but keeps the soul the file already records.
 Antigravity truncates a global rule file at 24,000 bytes, and the smoke test keeps
 every soul's file under that.
@@ -756,7 +765,7 @@ agents-grimoire/
 ├── claude/        # Claude-only instructions imported by the generated wrapper
 ├── commands/      # Slash commands
 ├── docs/          # Background research
-├── instructions/  # Cross-CLI rules, such as the authority policy
+├── instructions/  # Cross-CLI rules: the engineering baseline and the authority policy
 ├── licenses/      # Notices for vendored skills and adapted rules
 ├── mcp/           # Optional Serena and MemPalace config installers
 ├── open-code-review/  # Global Open Code Review rules

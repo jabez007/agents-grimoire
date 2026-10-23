@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add an instruction file to OpenCode's global config, preserving other settings."""
+"""Add instruction files to OpenCode's global config, preserving other settings."""
 
 import json
 import os
@@ -9,10 +9,10 @@ import sys
 import tempfile
 
 
-def install(config_path, instruction_path):
+def install(config_path, instruction_paths):
     # Update a linked config file's target, preserving the user's symlink.
     config_path = config_path.resolve()
-    instruction = str(instruction_path.resolve(strict=True))
+    wanted = [str(path.resolve(strict=True)) for path in instruction_paths]
     jsonc_path = config_path.with_suffix(".jsonc")
     if not config_path.exists() and jsonc_path.exists():
         raise ValueError(f"{jsonc_path} may contain comments, so setup leaves it alone")
@@ -25,16 +25,17 @@ def install(config_path, instruction_path):
     instructions = config.setdefault("instructions", [])
     if not isinstance(instructions, list):
         raise ValueError("instructions must be an array")
-    if instruction in instructions:
-        print(f"  Authority policy already configured: {config_path}")
+    missing = [instruction for instruction in wanted if instruction not in instructions]
+    if not missing:
+        print(f"  Instruction files already configured: {config_path}")
         return
-    instructions.append(instruction)
+    instructions.extend(missing)
     rendered = (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode()
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
     if original is not None:
         descriptor, backup = tempfile.mkstemp(
-            prefix=config_path.name + ".before-authority-", dir=config_path.parent
+            prefix=config_path.name + ".before-instructions-", dir=config_path.parent
         )
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(original)
@@ -51,11 +52,14 @@ def install(config_path, instruction_path):
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
-    print(f"  Added the authority policy to OpenCode instructions: {config_path}")
+    for instruction in missing:
+        print(f"  Added {instruction} to OpenCode instructions: {config_path}")
 
 
 if __name__ == "__main__":
     try:
-        install(Path(sys.argv[1]), Path(sys.argv[2]))
+        if len(sys.argv) < 3:
+            raise ValueError("usage: install-instructions.py CONFIG INSTRUCTION...")
+        install(Path(sys.argv[1]), [Path(arg) for arg in sys.argv[2:]])
     except (OSError, ValueError) as error:
         sys.exit(f"  Cannot configure OpenCode instructions: {error}")

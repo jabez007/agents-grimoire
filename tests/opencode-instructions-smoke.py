@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise adding the authority policy to OpenCode's config."""
+"""Exercise adding instruction files to OpenCode's config."""
 
 import json
 from pathlib import Path
@@ -35,7 +35,7 @@ class OpenCodeInstructionsTests(unittest.TestCase):
         config = json.loads(self.config.read_text())
         self.assertEqual(config["instructions"], [str(self.policy)])
         self.assertEqual(config["$schema"], "https://opencode.ai/config.json")
-        self.assertEqual(list(self.root.glob("*.before-authority-*")), [])
+        self.assertEqual(list(self.root.glob("*.before-instructions-*")), [])
 
     def test_preserve_settings_backup_and_rerun(self):
         original = {
@@ -48,7 +48,7 @@ class OpenCodeInstructionsTests(unittest.TestCase):
         config = json.loads(self.config.read_text())
         self.assertEqual(config["plugin"], ["personal-plugin"])
         self.assertEqual(config["instructions"], ["CONTRIBUTING.md", str(self.policy)])
-        backups = list(self.root.glob("opencode.json.before-authority-*"))
+        backups = list(self.root.glob("opencode.json.before-instructions-*"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), original_bytes)
 
@@ -56,7 +56,7 @@ class OpenCodeInstructionsTests(unittest.TestCase):
         result = self.install()
         self.assertIn("already configured", result.stdout)
         self.assertEqual(self.config.read_bytes(), installed)
-        self.assertEqual(len(list(self.root.glob("*.before-authority-*"))), 1)
+        self.assertEqual(len(list(self.root.glob("*.before-instructions-*"))), 1)
 
     def test_update_symlink_target(self):
         target = self.root / "dotfiles-opencode.json"
@@ -65,6 +65,19 @@ class OpenCodeInstructionsTests(unittest.TestCase):
         self.install()
         self.assertTrue(self.config.is_symlink())
         self.assertEqual(json.loads(target.read_text())["instructions"], [str(self.policy)])
+
+    def test_add_several_files_and_only_missing_ones(self):
+        baseline = self.root / "baseline.md"
+        baseline.write_text("Baseline rules\n")
+        self.config.write_text(json.dumps({"instructions": [str(self.policy)]}))
+        result = subprocess.run(
+            [sys.executable, str(INSTALLER), str(self.config), str(baseline), str(self.policy)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(self.config.read_text())
+        self.assertEqual(config["instructions"], [str(self.policy), str(baseline)])
 
     def test_refuse_unparseable_or_jsonc_config(self):
         self.config.write_text("{ // comment\n}")

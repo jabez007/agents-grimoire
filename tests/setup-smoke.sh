@@ -33,6 +33,7 @@ CLAUDE_WRAPPER="$FAKE_HOME/.claude/CLAUDE.md"
 test -f "$CLAUDE_WRAPPER"
 test ! -L "$CLAUDE_WRAPPER"
 grep -Fqx '<!-- agents-grimoire: managed Claude instructions -->' "$CLAUDE_WRAPPER"
+grep -Fqx "@$PROJECT_ROOT/instructions/baseline.md" "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER"
 test -f "$PROJECT_ROOT/instructions/authority.md"
@@ -53,20 +54,22 @@ if grep -Fq "$PROJECT_ROOT/souls/" "$CLAUDE_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Claude soul" >&2
   exit 1
 fi
-# OpenCode loads the authority policy from opencode.json, and Codex gets a
-# generated copy because it can't import files.
-python3 - "$FAKE_HOME/.config/opencode/opencode.json" "$PROJECT_ROOT/instructions/authority.md" <<'PY'
+# OpenCode loads the baseline and authority policy from opencode.json, and
+# Codex gets a generated copy because it can't import files.
+python3 - "$FAKE_HOME/.config/opencode/opencode.json" \
+  "$PROJECT_ROOT/instructions/baseline.md" "$PROJECT_ROOT/instructions/authority.md" <<'PY'
 import json
 from pathlib import Path
 import sys
 
 config = json.loads(Path(sys.argv[1]).read_text())
-assert config["instructions"] == [sys.argv[2]], config
+assert config["instructions"] == sys.argv[2:], config
 PY
 CODEX_WRAPPER="$FAKE_HOME/.codex/AGENTS.md"
 test -f "$CODEX_WRAPPER"
 test ! -L "$CODEX_WRAPPER"
 grep -Fqx '<!-- agents-grimoire: managed Codex instructions -->' "$CODEX_WRAPPER"
+grep -Fqx '# Engineering baseline' "$CODEX_WRAPPER"
 grep -Fqx '# Authority when instructions disagree' "$CODEX_WRAPPER"
 if grep -Fq '<!-- soul: ' "$CODEX_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Codex soul" >&2
@@ -77,6 +80,7 @@ GEMINI_WRAPPER="$FAKE_HOME/.gemini/GEMINI.md"
 test -f "$GEMINI_WRAPPER"
 test ! -L "$GEMINI_WRAPPER"
 grep -Fqx '<!-- agents-grimoire: managed Gemini instructions -->' "$GEMINI_WRAPPER"
+grep -Fqx '# Engineering baseline' "$GEMINI_WRAPPER"
 grep -Fqx '# Authority when instructions disagree' "$GEMINI_WRAPPER"
 if grep -Fq '<!-- soul: ' "$GEMINI_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Gemini soul" >&2
@@ -255,16 +259,46 @@ grep -Fqx '<!-- agents-grimoire: managed Claude instructions -->' "$CLAUDE_WRAPP
 grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER"
-test "$(readlink "$FAKE_HOME/.agents/AGENTS.md")" = "$PROJECT_ROOT/souls/faolan.md"
+# The baseline loads before the soul, so the soul reads as a layer on top.
+test "$(grep -n "@$PROJECT_ROOT/instructions/baseline.md" "$CLAUDE_WRAPPER" | cut -d: -f1)" -lt \
+  "$(grep -n "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER" | cut -d: -f1)"
+
+# The shared AGENTS.md belongs to no CLI, so even a Claude-only activation
+# writes it, as a copy wrapper holding the baseline, soul, and authority policy.
+SHARED_WRAPPER="$FAKE_HOME/.agents/AGENTS.md"
+test -f "$SHARED_WRAPPER"
+test ! -L "$SHARED_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed shared instructions -->' "$SHARED_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$SHARED_WRAPPER"
+grep -Fqx '# Engineering baseline' "$SHARED_WRAPPER"
+grep -Fqx '# Authority when instructions disagree' "$SHARED_WRAPPER"
+test "$(grep -nFx '# Engineering baseline' "$SHARED_WRAPPER" | cut -d: -f1)" -lt \
+  "$(grep -nFx "$(head -n 1 "$PROJECT_ROOT/souls/faolan.md")" "$SHARED_WRAPPER" | cut -d: -f1)"
+
+# A 'none' run regenerates a stale shared copy and upgrades a soul link left by
+# an older setup.
+printf '%s\n' '# stale line' >>"$SHARED_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/shared-regenerate.out" 2>&1
+if grep -Fq '# stale line' "$SHARED_WRAPPER"; then
+  echo "setup smoke test failed: 'none' left a stale shared AGENTS.md" >&2
+  exit 1
+fi
+ln -sfn "$PROJECT_ROOT/souls/faolan.md" "$SHARED_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/shared-legacy.out" 2>&1
+test ! -L "$SHARED_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$SHARED_WRAPPER"
 
 # Leaving the soul unchanged must also leave the generated wrapper intact.
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-none.out" 2>&1
 grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
 
-# A wrapper from an older setup gains the authority import once, and keeps
-# its other lines.
-grep -Fvx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER" >"$TEST_ROOT/old-wrapper"
+# A wrapper from an older setup gains the baseline and authority imports once,
+# and keeps its other lines.
+grep -Fvx -e "@$PROJECT_ROOT/instructions/authority.md" -e "@$PROJECT_ROOT/instructions/baseline.md" \
+  "$CLAUDE_WRAPPER" >"$TEST_ROOT/old-wrapper"
 printf '%s\n' '# added by hand' >>"$TEST_ROOT/old-wrapper"
 cp "$TEST_ROOT/old-wrapper" "$CLAUDE_WRAPPER"
 for run in 1 2; do
@@ -272,19 +306,22 @@ for run in 1 2; do
     "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-upgrade-$run.out" 2>&1
 done
 test "$(grep -Fcx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER")" -eq 1
+test "$(grep -Fcx "@$PROJECT_ROOT/instructions/baseline.md" "$CLAUDE_WRAPPER")" -eq 1
 grep -Fqx '# added by hand' "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
 
-# Disconnect removes the managed wrapper and the shared soul link. It does not
+# Disconnect removes the managed wrapper and the shared copy. It does not
 # treat an unrelated regular CLAUDE.md as project-owned configuration.
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude disconnect >"$TEST_ROOT/claude-disconnect.out" 2>&1
 test ! -e "$CLAUDE_WRAPPER"
-test ! -e "$FAKE_HOME/.agents/AGENTS.md"
+test ! -e "$SHARED_WRAPPER"
 printf '%s\n' '# Personal Claude instructions' >"$CLAUDE_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-unmanaged.out" 2>&1
 grep -Fqx '# Personal Claude instructions' "$CLAUDE_WRAPPER"
+grep -Fq "Add this import to enable the engineering baseline: @$PROJECT_ROOT/instructions/baseline.md" \
+  "$TEST_ROOT/claude-unmanaged.out"
 grep -Fq "Add this import to enable the skill policy: @$PROJECT_ROOT/claude/skill-loading.md" \
   "$TEST_ROOT/claude-unmanaged.out"
 grep -Fq "Add this import to enable the authority policy: @$PROJECT_ROOT/instructions/authority.md" \
@@ -377,7 +414,7 @@ test ! -L "$CODEX_WRAPPER"
 grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$CODEX_WRAPPER"
 grep -Fqx "$(head -n 1 "$PROJECT_ROOT/souls/faolan.md")" "$CODEX_WRAPPER"
 grep -Fqx '# Authority when instructions disagree' "$CODEX_WRAPPER"
-test "$(readlink "$FAKE_HOME/.agents/AGENTS.md")" = "$PROJECT_ROOT/souls/faolan.md"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$SHARED_WRAPPER"
 
 printf '%s\n' '# stale line' >>"$CODEX_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
@@ -452,7 +489,8 @@ rm "$GEMINI_WRAPPER"
 # authority policy off the end of GEMINI.md. Keep every soul's wrapper well
 # under that.
 for soul_file in "$PROJECT_ROOT"/souls/*.md; do
-  wrapper_bytes=$(($(wc -c <"$soul_file") + $(wc -c <"$PROJECT_ROOT/instructions/authority.md") + 1000))
+  wrapper_bytes=$(($(wc -c <"$soul_file") + $(wc -c <"$PROJECT_ROOT/instructions/baseline.md") +
+    $(wc -c <"$PROJECT_ROOT/instructions/authority.md") + 1000))
   if [ "$wrapper_bytes" -gt 24000 ]; then
     echo "setup smoke test failed: the Gemini wrapper for $soul_file would exceed 24,000 bytes" >&2
     exit 1

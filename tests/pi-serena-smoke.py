@@ -53,6 +53,7 @@ class SetupTests(unittest.TestCase):
         result = self.setup("--only=pi", "none")
         wrapper = (self.pi / "AGENTS.md").read_text()
         self.assertIn("managed Pi instructions", wrapper)
+        self.assertIn((PROJECT_ROOT / "instructions/baseline.md").read_text(), wrapper)
         self.assertIn((PROJECT_ROOT / "instructions/authority.md").read_text(), wrapper)
         for skill in (PROJECT_ROOT / "skills").iterdir():
             if skill.is_dir():

@@ -51,12 +51,14 @@ SOULS_DIR="$PROJECT_ROOT/souls"
 AGENTS_DIR="$PROJECT_ROOT/agents"
 COMMANDS_DIR="$PROJECT_ROOT/commands"
 CLAUDE_SKILL_POLICY="$PROJECT_ROOT/claude/skill-loading.md"
+BASELINE_POLICY="$PROJECT_ROOT/instructions/baseline.md"
 AUTHORITY_POLICY="$PROJECT_ROOT/instructions/authority.md"
 CLAUDE_WRAPPER_MARKER='<!-- agents-grimoire: managed Claude instructions -->'
 OPENCODE_WRAPPER_MARKER='<!-- agents-grimoire: managed OpenCode instructions -->'
 CODEX_WRAPPER_MARKER='<!-- agents-grimoire: managed Codex instructions -->'
 GEMINI_WRAPPER_MARKER='<!-- agents-grimoire: managed Gemini instructions -->'
 PI_WRAPPER_MARKER='<!-- agents-grimoire: managed Pi instructions -->'
+SHARED_WRAPPER_MARKER='<!-- agents-grimoire: managed shared instructions -->'
 PI_AGENT_HOME="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 case "$PI_AGENT_HOME" in
   '~/'*) PI_AGENT_HOME="$HOME/${PI_AGENT_HOME#\~/}" ;;
@@ -64,10 +66,11 @@ esac
 
 # Where the primary personality is installed, one row per destination: the CLI
 # whose --only/--skip selection governs the row, the label shown in progress
-# output, and the path. Claude, Codex, Gemini, and Pi receive generated wrappers at
-# their paths, which add the authority policy; the other rows receive direct
-# soul links. Index-matched arrays rather than one delimited string, because a
-# $HOME containing the delimiter would corrupt the mapping.
+# output, and the path. Claude, Codex, Gemini, Pi, and the shared AGENTS.md
+# receive generated wrappers at their paths, which add the baseline and authority
+# policy; OpenCode receives a direct soul link and loads the policies from its
+# config. Index-matched arrays rather than one delimited string, because a $HOME
+# containing the delimiter would corrupt the mapping.
 #
 # Every consumer below -- linking, disconnecting, and the check that decides
 # whether to offer a disconnect at all -- walks this one table and applies
@@ -166,6 +169,10 @@ is_project_soul_config() {
       is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$PI_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
+    all)
+      is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$SHARED_WRAPPER_MARKER" ||
+        is_project_soul_link "${SOUL_TARGETS[index]}"
+      ;;
     *)
       is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
@@ -181,6 +188,7 @@ write_claude_wrapper() {
   wrapper_tmp="$(mktemp "$HOME/.claude/.CLAUDE.md.XXXXXX")"
   {
     printf '%s\n\n' "$CLAUDE_WRAPPER_MARKER"
+    printf '@%s\n' "$BASELINE_POLICY"
     if [ -n "$soul_source" ]; then
       printf '@%s\n' "$soul_source"
     fi
@@ -202,7 +210,8 @@ write_opencode_wrapper() {
 
 # Codex has no import syntax. Gemini CLI has one, but it refuses paths outside
 # ~/.gemini, and Antigravity, which reads the same GEMINI.md, uses a different
-# syntax. So these wrappers hold copies of the soul and the authority policy.
+# syntax. So these wrappers hold copies of the baseline, the soul, and the
+# authority policy, in that order, so the soul reads as a layer on the baseline.
 # Comment lines record the sources, so a later run can regenerate the copies
 # after either file changes. The file is replaced only when its content would
 # change.
@@ -220,7 +229,10 @@ write_copy_wrapper() {
     if [ -n "$soul_source" ]; then
       printf '<!-- soul: %s -->\n' "$soul_source"
     fi
+    printf '<!-- source: %s -->\n' "$BASELINE_POLICY"
     printf '<!-- source: %s -->\n' "$AUTHORITY_POLICY"
+    printf '\n'
+    cat "$BASELINE_POLICY"
     if [ -n "$soul_source" ]; then
       printf '\n'
       cat "$soul_source"
@@ -259,7 +271,8 @@ refresh_copy_wrapper() {
     write_copy_wrapper "$wrapper_path" "$marker"
   else
     echo "  Preserving existing $label instructions: $wrapper_path"
-    echo "  Setup won't overwrite it. Append this file to enable the authority policy: $AUTHORITY_POLICY"
+    echo "  Setup won't overwrite it. Append this file to enable the engineering baseline: $BASELINE_POLICY"
+    echo "  Append this file to enable the authority policy: $AUTHORITY_POLICY"
   fi
 }
 
@@ -1161,6 +1174,8 @@ link_soul_for() {
     write_copy_wrapper "$target" "$GEMINI_WRAPPER_MARKER" "$SOUL_SRC"
   elif [ "$cli" = pi ]; then
     write_copy_wrapper "$target" "$PI_WRAPPER_MARKER" "$SOUL_SRC"
+  elif [ "$cli" = all ]; then
+    write_copy_wrapper "$target" "$SHARED_WRAPPER_MARKER" "$SOUL_SRC"
   else
     ln -sfv "$SOUL_SRC" "$target"
   fi
@@ -1179,6 +1194,16 @@ elif [ "$SOUL_ACTION" = "disconnect" ]; then
   echo "Disconnecting project soul links..."
   disconnect_project_souls
   echo "  Successfully disconnected project soul links."
+elif [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
+  # The shared file belongs to no CLI, so no CLI block below refreshes it. Keep
+  # a managed copy current and upgrade a soul link from an older setup. Unlike
+  # the per-CLI files, an absent one stays absent: only soul activation creates
+  # it.
+  SHARED_WRAPPER_PATH="$HOME/.agents/AGENTS.md"
+  if is_project_copy_wrapper "$SHARED_WRAPPER_PATH" "$SHARED_WRAPPER_MARKER" ||
+    is_project_soul_link "$SHARED_WRAPPER_PATH"; then
+    refresh_copy_wrapper "shared AGENTS.md" "$SHARED_WRAPPER_PATH" "$SHARED_WRAPPER_MARKER"
+  fi
 fi
 
 # --- 2. Link Skills ---
@@ -1191,8 +1216,8 @@ SKIPPED_SKILLS=0
 if cli_enabled codex && command -v codex &>/dev/null; then
   echo "Configuring Codex CLI..."
 
-  # Codex reads one global file and can't import others, so the authority
-  # policy reaches it only through the generated wrapper.
+  # Codex reads one global file and can't import others, so the baseline and
+  # authority policy reach it only through the generated wrapper.
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
     refresh_copy_wrapper Codex "$HOME/.codex/AGENTS.md" "$CODEX_WRAPPER_MARKER"
   fi
@@ -1368,12 +1393,15 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
     CLAUDE_WRAPPER_PATH="$HOME/.claude/CLAUDE.md"
     if is_project_claude_wrapper; then
-      # Wrappers from older setup versions predate the authority policy.
-      # Append its import rather than rewriting, which keeps any added lines.
-      if ! grep -Fqx "@$AUTHORITY_POLICY" "$CLAUDE_WRAPPER_PATH"; then
-        printf '@%s\n' "$AUTHORITY_POLICY" >>"$CLAUDE_WRAPPER_PATH"
-        echo "  Added the authority policy import to $CLAUDE_WRAPPER_PATH"
-      fi
+      # Wrappers from older setup versions predate the baseline or the
+      # authority policy. Append a missing import rather than rewriting, which
+      # keeps any added lines.
+      for policy in "$BASELINE_POLICY" "$AUTHORITY_POLICY"; do
+        if ! grep -Fqx "@$policy" "$CLAUDE_WRAPPER_PATH"; then
+          printf '@%s\n' "$policy" >>"$CLAUDE_WRAPPER_PATH"
+          echo "  Added the import for $policy to $CLAUDE_WRAPPER_PATH"
+        fi
+      done
     elif is_project_soul_link "$CLAUDE_WRAPPER_PATH"; then
       EXISTING_CLAUDE_SOUL="$(readlink "$CLAUDE_WRAPPER_PATH")"
       write_claude_wrapper "$CLAUDE_WRAPPER_PATH" "$EXISTING_CLAUDE_SOUL"
@@ -1382,6 +1410,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
       write_claude_wrapper "$CLAUDE_WRAPPER_PATH"
     else
       echo "  Preserving existing Claude instructions: $CLAUDE_WRAPPER_PATH"
+      echo "  Add this import to enable the engineering baseline: @$BASELINE_POLICY"
       echo "  Add this import to enable the skill policy: @$CLAUDE_SKILL_POLICY"
       echo "  Add this import to enable the authority policy: @$AUTHORITY_POLICY"
     fi
@@ -1585,13 +1614,13 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
   fi
 
   # OpenCode's AGENTS.md has no import syntax, but opencode.json lists extra
-  # instruction files, so the authority policy goes there and stays live. The
-  # soul above is independent of it.
+  # instruction files, so the baseline and authority policy go there and stay
+  # live. The soul above is independent of them.
   OPENCODE_CONFIG_PATH="$OPENCODE_HOME/opencode.json"
   if ! command -v python3 &>/dev/null ||
     ! python3 "$PROJECT_ROOT/opencode/install-instructions.py" \
-      "$OPENCODE_CONFIG_PATH" "$AUTHORITY_POLICY"; then
-    echo "  Add this path to \"instructions\" in $OPENCODE_CONFIG_PATH to enable the authority policy: $AUTHORITY_POLICY"
+      "$OPENCODE_CONFIG_PATH" "$BASELINE_POLICY" "$AUTHORITY_POLICY"; then
+    echo "  Add these paths to \"instructions\" in $OPENCODE_CONFIG_PATH: $BASELINE_POLICY $AUTHORITY_POLICY"
   fi
 
   # Link Skills to OpenCode's native global discovery path.

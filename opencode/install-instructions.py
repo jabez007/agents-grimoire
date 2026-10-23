@@ -17,7 +17,7 @@ def install(config_path, instruction_paths):
     if not config_path.exists() and jsonc_path.exists():
         raise ValueError(f"{jsonc_path} may contain comments, so setup leaves it alone")
     original = config_path.read_bytes() if config_path.exists() else None
-    config = json.loads(original) if original is not None else {
+    config = json.loads(original) if original and original.strip() else {
         "$schema": "https://opencode.ai/config.json"
     }
     if not isinstance(config, dict):

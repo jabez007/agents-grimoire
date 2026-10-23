@@ -262,6 +262,16 @@ class SerenaConfigTests(unittest.TestCase):
                 self.install("codex")
                 self.assertEqual(path.read_bytes(), installed)
 
+    def test_empty_json_config_is_treated_as_empty(self):
+        # Antigravity can leave a 0-byte mcp_config.json behind.
+        path = self.home / ".gemini/config/mcp_config.json"
+        path.parent.mkdir(parents=True)
+        for original in (b"", b"\n  \n"):
+            with self.subTest(original=original):
+                path.write_bytes(original)
+                self.install("antigravity")
+                self.assertEqual(list(json.loads(path.read_text())["mcpServers"]), ["serena"])
+
     def test_invalid_json_is_not_rewritten(self):
         path = self.home / ".claude.json"
         for original in (b'{ //comment\n}', b'[]', b'{"mcpServers":[]}'):

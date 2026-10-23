@@ -17,7 +17,7 @@ def install(settings_path, skill_path):
     settings_path = settings_path.resolve()
     skill_path = skill_path.resolve(strict=True)
     original = settings_path.read_bytes() if settings_path.exists() else None
-    settings = json.loads(original) if original is not None else {}
+    settings = json.loads(original) if original and original.strip() else {}
     if not isinstance(settings, dict):
         raise ValueError("Claude settings must be a JSON object")
     hooks = settings.setdefault("hooks", {})
@@ -50,7 +50,7 @@ def install(settings_path, skill_path):
     updated.append({"hooks": [desired]})
     hooks["UserPromptSubmit"] = updated
     rendered = (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode()
-    if original is not None and json.loads(original) == settings:
+    if original and original.strip() and json.loads(original) == settings:
         print(f"  Unslop hook already configured: {settings_path}")
         return
 

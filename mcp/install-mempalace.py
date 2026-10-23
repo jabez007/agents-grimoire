@@ -17,7 +17,7 @@ def install(cli, executable):
     path = path.resolve()
     original = path.read_bytes() if path.exists() else None
     text = original.decode("utf-8") if original is not None else ""
-    config = tomllib.loads(text) if cli == "codex" else json.loads(text) if original is not None else {}
+    config = tomllib.loads(text) if cli == "codex" else json.loads(text) if text.strip() else {}
     if not isinstance(config, dict):
         raise ValueError("config must be an object/table")
     key = "mcp_servers" if cli == "codex" else "mcp" if cli == "opencode" else "mcpServers"

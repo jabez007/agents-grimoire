@@ -93,6 +93,16 @@ class ClaudeHookTests(unittest.TestCase):
         self.assertEqual(len(groups[1]["hooks"]), 1)
         self.assertNotIn("/old/skill", groups[1]["hooks"][0]["command"])
 
+    def test_empty_settings_are_treated_as_empty(self):
+        for original in (b"", b"\n  \n"):
+            with self.subTest(original=original):
+                self.settings.write_bytes(original)
+                self.install()
+                installed = self.settings.read_bytes()
+                self.assertEqual(len(json.loads(installed)["hooks"]["UserPromptSubmit"]), 1)
+                self.install()
+                self.assertEqual(self.settings.read_bytes(), installed)
+
     def test_invalid_settings_are_untouched(self):
         for value in [
             "{broken",

@@ -105,7 +105,7 @@ def merge_hooks(client, executable):
     path = client_directory(client) / ("settings.json" if client == "claude" else "hooks.json")
     path = path.resolve()
     original = path.read_bytes() if path.exists() else None
-    settings = json.loads(original) if original is not None else {}
+    settings = json.loads(original) if original and original.strip() else {}
     if not isinstance(settings, dict):
         raise ValueError("hook settings must be a JSON object")
     hooks = settings.setdefault("hooks", {})
@@ -133,7 +133,7 @@ def merge_hooks(client, executable):
         updated.append({"hooks": [{"type": "command", "command": command,
                                    "timeout": 3 if event == "SessionEnd" else 120}]})
         hooks[event] = updated
-    if original is not None and json.loads(original) == settings:
+    if original and original.strip() and json.loads(original) == settings:
         print(f"  MemPalace auto-save hooks already configured for {client}")
         return
     rendered = (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode()

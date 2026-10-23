@@ -79,6 +79,14 @@ class OpenCodeInstructionsTests(unittest.TestCase):
         config = json.loads(self.config.read_text())
         self.assertEqual(config["instructions"], [str(self.policy), str(baseline)])
 
+    def test_empty_config_is_treated_as_empty(self):
+        for original in (b"", b"\n  \n"):
+            with self.subTest(original=original):
+                self.config.write_bytes(original)
+                self.install()
+                config = json.loads(self.config.read_text())
+                self.assertEqual(config["instructions"], [str(self.policy)])
+
     def test_refuse_unparseable_or_jsonc_config(self):
         self.config.write_text("{ // comment\n}")
         result = self.install(success=False)

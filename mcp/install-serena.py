@@ -125,7 +125,7 @@ def install(cli, uvx):
         config = tomllib.loads(text)
         servers = config.get("mcp_servers", {})
     else:
-        config = json.loads(text) if original is not None else {}
+        config = json.loads(text) if text.strip() else {}
         if not isinstance(config, dict):
             raise ValueError("config must be a JSON object")
         key = "mcp" if cli == "opencode" else "mcpServers"

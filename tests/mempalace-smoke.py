@@ -191,6 +191,16 @@ class ConfigTests(Fixture):
                 self.assertEqual(path.read_text(), original)
         self.assertEqual(list(self.home.glob("*.before-mempalace-*")), [])
 
+    def test_empty_json_config_is_treated_as_empty(self):
+        # Antigravity can leave a 0-byte mcp_config.json behind.
+        path = self.home / ".gemini/config/mcp_config.json"
+        path.parent.mkdir(parents=True)
+        for original in (b"", b"\n  \n"):
+            with self.subTest(original=original):
+                path.write_bytes(original)
+                self.configure("antigravity")
+                self.assertEqual(list(json.loads(path.read_text())["mcpServers"]), ["mempalace"])
+
     def test_invalid_json_toml_and_entries_are_not_rewritten(self):
         for relative, cli, originals in [
             (".claude.json", "claude", ['{ // comment}', '[]', '{"mcpServers":[]}', '{"mcpServers":{"mempalace":{}}}']),
@@ -314,6 +324,13 @@ for path in sorted(source.rglob('*.jsonl')) if source.is_dir() else [source]:
         current.write_text(current.read_text() + "changed\n")
         self.hook(current, client="codex")
         self.assertEqual(len(self.mines()), 3)
+
+    def test_empty_hook_settings_are_treated_as_empty(self):
+        hooks = self.home / ".codex/hooks.json"
+        hooks.parent.mkdir(parents=True)
+        hooks.write_bytes(b"")
+        self.setup("codex")
+        self.assertIn("PreCompact", json.loads(hooks.read_text())["hooks"])
 
     def test_partial_import_failure_resumes_without_duplicate_successes(self):
         first = self.transcript("claude", "a.jsonl")

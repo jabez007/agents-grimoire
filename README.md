@@ -159,10 +159,18 @@ the settings file. `--only` and `--skip` control hook installation along with th
 other Claude configuration. `disconnect` leaves the unslop hook installed. To
 remove it, delete the marked command hook from `~/.claude/settings.json`.
 
-If your own instructions already occupy `~/.claude/CLAUDE.md`, setup prints the
-imports to add. Replace any condensed unslop guidance in personal instructions with
-the skill-loading import so the hook supplies the current rules. Start a new Claude
-session after setup to load the changed instructions.
+Keep personal Claude rules in `~/.claude/rules/`. Claude Code loads every
+Markdown file there in every project, and setup never changes that directory, so
+your rules and the managed `CLAUDE.md` load side by side. Leave out rules the
+engineering baseline already covers.
+
+If your own instructions already occupy `~/.claude/CLAUDE.md`, setup preserves the
+file and prints the imports to add. To switch, move your rules into
+`~/.claude/rules/`, move `CLAUDE.md` aside, and rerun setup. Replace any condensed
+unslop guidance in personal instructions with the skill-loading import so the hook
+supplies the current rules. Start a new Claude session after setup to load the
+changed instructions. See Claude Code's documentation for
+[user-level rules](https://code.claude.com/docs/en/memory#user-level-rules).
 
 Claude skills with `disable-model-invocation: true` remain manual-only. The
 authority policy separately requires the `unslop` writing reference on every task,

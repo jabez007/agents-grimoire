@@ -329,6 +329,7 @@ grep -Fq "Add this import to enable the skill policy: @$PROJECT_ROOT/claude/skil
   "$TEST_ROOT/claude-unmanaged.out"
 grep -Fq "Add this import to enable the authority policy: @$PROJECT_ROOT/instructions/authority.md" \
   "$TEST_ROOT/claude-unmanaged.out"
+grep -Fq "Or move personal rules to $FAKE_HOME/.claude/rules/" "$TEST_ROOT/claude-unmanaged.out"
 
 # An empty symlink may point to a file that another tool owns. Preserve the
 # symlink and its target even though the resolved file is empty.
@@ -364,6 +365,7 @@ test "$(cat "$SHARED_WRAPPER")" = '# Personal shared instructions'
 grep -Fq "preserving existing instructions: $CLAUDE_WRAPPER" "$TEST_ROOT/claude-activate-unmanaged.out"
 grep -Fq "Add this import to enable the personality: @$PROJECT_ROOT/souls/faolan.md" \
   "$TEST_ROOT/claude-activate-unmanaged.out"
+grep -Fq "Or move personal rules to $FAKE_HOME/.claude/rules/" "$TEST_ROOT/claude-activate-unmanaged.out"
 grep -Fq "preserving existing instructions: $SHARED_WRAPPER" "$TEST_ROOT/claude-activate-unmanaged.out"
 grep -Eq '^Setup complete with warnings: .*2 personality links skipped' "$TEST_ROOT/claude-activate-unmanaged.out"
 if grep -Fq 'Setup complete!' "$TEST_ROOT/claude-activate-unmanaged.out"; then

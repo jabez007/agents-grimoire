@@ -187,6 +187,12 @@ is_project_soul_config() {
   esac
 }
 
+# Claude Code loads every file in ~/.claude/rules/ and setup never changes that
+# directory, so personal rules there can sit alongside the managed CLAUDE.md.
+print_claude_rules_hint() {
+  echo "  Or move personal rules to $HOME/.claude/rules/, which setup never changes, then move this file aside and rerun setup."
+}
+
 write_claude_wrapper() {
   local target="$1"
   local soul_source="${2-}"
@@ -1345,10 +1351,11 @@ link_soul_for() {
     echo "Warning: $label personality not linked; preserving existing instructions: $target" >&2
     if [ "$cli" = claude ]; then
       echo "  Add this import to enable the personality: @$SOUL_SRC" >&2
+      print_claude_rules_hint >&2
     else
       echo "  Append this file to enable the personality: $SOUL_SRC" >&2
+      echo "  Or move that path aside and rerun setup to install the managed file." >&2
     fi
-    echo "  Or move that path aside and rerun setup to install the managed file." >&2
     SKIPPED_SOUL_LINKS=$((SKIPPED_SOUL_LINKS + 1))
     return 0
   fi
@@ -1585,6 +1592,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
       echo "  Add this import to enable the engineering baseline: @$BASELINE_POLICY"
       echo "  Add this import to enable the skill policy: @$CLAUDE_SKILL_POLICY"
       echo "  Add this import to enable the authority policy: @$AUTHORITY_POLICY"
+      print_claude_rules_hint
     fi
   fi
 

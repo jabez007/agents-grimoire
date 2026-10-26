@@ -313,6 +313,22 @@ grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
 test "$(grep -nFx "@$PROJECT_ROOT/instructions/baseline.md" "$CLAUDE_WRAPPER" | cut -d: -f1)" -lt \
   "$(grep -nFx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER" | cut -d: -f1)"
 
+# The upgrade writes through a symlinked wrapper, such as one kept in a
+# dotfiles repository, and keeps the file's mode.
+DOTFILES_WRAPPER="$TEST_ROOT/dotfiles/CLAUDE.md"
+mkdir -p "$(dirname "$DOTFILES_WRAPPER")"
+grep -Fvx "@$PROJECT_ROOT/instructions/baseline.md" "$CLAUDE_WRAPPER" >"$DOTFILES_WRAPPER"
+chmod 644 "$DOTFILES_WRAPPER"
+rm "$CLAUDE_WRAPPER"
+ln -s "$DOTFILES_WRAPPER" "$CLAUDE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/claude-upgrade-symlink.out" 2>&1
+test "$(readlink "$CLAUDE_WRAPPER")" = "$DOTFILES_WRAPPER"
+grep -Fqx "@$PROJECT_ROOT/instructions/baseline.md" "$DOTFILES_WRAPPER"
+test -n "$(find "$DOTFILES_WRAPPER" -perm 644)"
+rm "$CLAUDE_WRAPPER"
+cp "$DOTFILES_WRAPPER" "$CLAUDE_WRAPPER"
+
 # Disconnect removes the managed wrapper and the shared copy. It does not
 # treat an unrelated regular CLAUDE.md as project-owned configuration.
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
@@ -330,6 +346,7 @@ grep -Fq "Add this import to enable the skill policy: @$PROJECT_ROOT/claude/skil
 grep -Fq "Add this import to enable the authority policy: @$PROJECT_ROOT/instructions/authority.md" \
   "$TEST_ROOT/claude-unmanaged.out"
 grep -Fq "Or move personal rules to $FAKE_HOME/.claude/rules/" "$TEST_ROOT/claude-unmanaged.out"
+grep -Eq '^Setup complete with warnings: .*1 instruction files not replaced' "$TEST_ROOT/claude-unmanaged.out"
 
 # An empty symlink may point to a file that another tool owns. Preserve the
 # symlink and its target even though the resolved file is empty.
@@ -367,12 +384,28 @@ grep -Fq "Add this import to enable the personality: @$PROJECT_ROOT/souls/faolan
   "$TEST_ROOT/claude-activate-unmanaged.out"
 grep -Fq "Or move personal rules to $FAKE_HOME/.claude/rules/" "$TEST_ROOT/claude-activate-unmanaged.out"
 grep -Fq "preserving existing instructions: $SHARED_WRAPPER" "$TEST_ROOT/claude-activate-unmanaged.out"
-grep -Eq '^Setup complete with warnings: .*2 personality links skipped' "$TEST_ROOT/claude-activate-unmanaged.out"
+grep -Eq '^Setup complete with warnings: .*2 instruction files not replaced' "$TEST_ROOT/claude-activate-unmanaged.out"
 if grep -Fq 'Setup complete!' "$TEST_ROOT/claude-activate-unmanaged.out"; then
   echo "setup smoke test failed: preserved instructions reported unqualified success" >&2
   exit 1
 fi
+# Every row was preserved, so the run must not claim it linked the soul.
+grep -Fq "Warning: $PROJECT_ROOT/souls/faolan.md was not linked" "$TEST_ROOT/claude-activate-unmanaged.out"
+if grep -Fq "Linked $PROJECT_ROOT/souls/faolan.md" "$TEST_ROOT/claude-activate-unmanaged.out"; then
+  echo "setup smoke test failed: a fully preserved activation reported a link" >&2
+  exit 1
+fi
 rm "$CLAUDE_WRAPPER" "$SHARED_WRAPPER"
+
+# When no selected CLI is installed, setup fails before it writes anything.
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=pi faolan >"$TEST_ROOT/pi-missing.out" 2>&1; then
+  echo "setup smoke test failed: activation succeeded without a selected CLI" >&2
+  exit 1
+fi
+grep -Fq 'Error: none of the selected CLIs (pi) were found in PATH.' "$TEST_ROOT/pi-missing.out"
+test ! -e "$FAKE_HOME/.pi/agent/AGENTS.md"
+test ! -e "$SHARED_WRAPPER"
 
 # Claude setup checks for Python before it writes any configuration.
 ln -s /bin/false "$FAKE_BIN/python3"
@@ -423,6 +456,12 @@ printf '%s\n' '# Personal OpenCode instructions' >"$OPENCODE_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/opencode-unmanaged.out" 2>&1
 grep -Fqx '# Personal OpenCode instructions' "$OPENCODE_WRAPPER"
+# OpenCode loads the baseline and policy from opencode.json, so a personal
+# AGENTS.md misses nothing and the run does not warn about it.
+if grep -Fq 'instruction files not replaced' "$TEST_ROOT/opencode-unmanaged.out"; then
+  echo "setup smoke test failed: a personal OpenCode AGENTS.md produced a warning" >&2
+  exit 1
+fi
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=opencode faolan >"$TEST_ROOT/opencode-activate-unmanaged.out" 2>&1
 test ! -L "$OPENCODE_WRAPPER"
@@ -484,6 +523,7 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 test "$(cat "$CODEX_WRAPPER")" = '# Personal Codex instructions'
 grep -Fq "Append this file to enable the authority policy: $PROJECT_ROOT/instructions/authority.md" \
   "$TEST_ROOT/codex-unmanaged.out"
+grep -Eq '^Setup complete with warnings: .*1 instruction files not replaced' "$TEST_ROOT/codex-unmanaged.out"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=codex trace >"$TEST_ROOT/codex-activate-unmanaged.out" 2>&1
 test "$(cat "$CODEX_WRAPPER")" = '# Personal Codex instructions'

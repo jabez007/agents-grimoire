@@ -215,19 +215,24 @@ write_claude_wrapper() {
 # Wrappers from older setup versions predate the baseline or the authority
 # policy. Add a missing import in place rather than rewriting, which keeps any
 # added lines. The baseline goes before the first import so it loads ahead of
-# the soul, and the authority policy goes last.
+# the soul, and the authority policy goes last. Writing back through the
+# existing path keeps a symlinked wrapper's link and the file's mode.
 upgrade_claude_wrapper() {
   local target="$1"
   local wrapper_tmp
 
   if ! grep -Fqx "@$BASELINE_POLICY" "$target"; then
-    wrapper_tmp="$(mktemp "$(dirname "$target")/.CLAUDE.md.XXXXXX")"
-    BASELINE_IMPORT="@$BASELINE_POLICY" awk '
+    wrapper_tmp="$(mktemp)"
+    if ! BASELINE_IMPORT="@$BASELINE_POLICY" awk '
       !added && /^@/ { print ENVIRON["BASELINE_IMPORT"]; added = 1 }
       { print }
       END { if (!added) print ENVIRON["BASELINE_IMPORT"] }
-    ' "$target" >"$wrapper_tmp"
-    mv "$wrapper_tmp" "$target"
+    ' "$target" >"$wrapper_tmp" || ! cat "$wrapper_tmp" >"$target"; then
+      rm -f "$wrapper_tmp"
+      echo "Error: could not add the baseline import to $target" >&2
+      exit 1
+    fi
+    rm -f "$wrapper_tmp"
     echo "  Added the import for $BASELINE_POLICY to $target"
   fi
   if ! grep -Fqx "@$AUTHORITY_POLICY" "$target"; then
@@ -310,6 +315,7 @@ refresh_copy_wrapper() {
     echo "  Preserving existing $label instructions: $wrapper_path"
     echo "  Setup won't overwrite it. Append this file to enable the engineering baseline: $BASELINE_POLICY"
     echo "  Append this file to enable the authority policy: $AUTHORITY_POLICY"
+    PRESERVED_INSTRUCTIONS=$((PRESERVED_INSTRUCTIONS + 1))
   fi
 }
 
@@ -832,6 +838,21 @@ for_selected_client() {
   done
 }
 
+note_selected_cli_found() {
+  SELECTED_CLI_FOUND=true
+}
+
+report_no_selected_cli() {
+  if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
+    echo "Error: none of the selected CLIs (${ONLY_CLIS[*]}) were found in PATH." >&2
+  elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
+    echo "Error: no supported Agent CLI found in PATH after skipping ${SKIP_CLIS[*]}." >&2
+  else
+    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode, pi) found in PATH." >&2
+    echo "Please install at least one supported CLI to link these skills." >&2
+  fi
+}
+
 if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
   echo "Configuring only: ${ONLY_CLIS[*]}"
 elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
@@ -841,6 +862,21 @@ fi
 # --- 1. Check Prerequisites ---
 # Every check runs before the personality prompt and before any install or
 # write, so a missing tool stops setup before it changes anything.
+
+# A disconnect still runs without a selected CLI, so a user who removed every
+# CLI can clean up the files setup left behind.
+case "${1-}" in
+  disconnect | --disconnect-soul) ;;
+  *)
+    SELECTED_CLI_FOUND=false
+    for_selected_client note_selected_cli_found
+    if [ "$SELECTED_CLI_FOUND" = false ]; then
+      report_no_selected_cli
+      exit 1
+    fi
+    ;;
+esac
+
 if cli_enabled claude && command -v claude &>/dev/null; then
   if ! command -v python3 &>/dev/null || ! python3 -c '' &>/dev/null; then
     echo "Error: Claude setup requires python3 to merge the unslop hook into settings.json." >&2
@@ -974,7 +1010,9 @@ done
 SOUL_ACTION="none"
 SELECTED_SOUL=""
 SOUL_REQUESTED_DISCONNECT=false
-SKIPPED_SOUL_LINKS=0
+# Instruction files setup left alone because it does not own them, counted
+# across soul activation and 'none' refreshes for the final summary.
+PRESERVED_INSTRUCTIONS=0
 
 if [ ${#AVAILABLE_SOULS[@]} -eq 0 ]; then
   echo "No agent personalities found in $SOULS_DIR."
@@ -1356,7 +1394,7 @@ link_soul_for() {
       echo "  Append this file to enable the personality: $SOUL_SRC" >&2
       echo "  Or move that path aside and rerun setup to install the managed file." >&2
     fi
-    SKIPPED_SOUL_LINKS=$((SKIPPED_SOUL_LINKS + 1))
+    PRESERVED_INSTRUCTIONS=$((PRESERVED_INSTRUCTIONS + 1))
     return 0
   fi
 
@@ -1377,17 +1415,21 @@ link_soul_for() {
   else
     ln -sfv "$SOUL_SRC" "$target"
   fi
+  SOUL_ROWS_LINKED=$((SOUL_ROWS_LINKED + 1))
 }
 
 if [ "$SOUL_ACTION" = "activate" ]; then
   SOUL_SRC="$SOULS_DIR/$SELECTED_SOUL.md"
+  SOUL_ROWS_LINKED=0
   echo "Activating primary personality globally: $SELECTED_SOUL"
 
   for soul_index in "${!SOUL_TARGETS[@]}"; do
     link_soul_for "$soul_index"
   done
 
-  if [ "$SKIPPED_SOUL_LINKS" -gt 0 ]; then
+  if [ "$SOUL_ROWS_LINKED" -eq 0 ]; then
+    echo "Warning: $SOUL_SRC was not linked; setup preserved every selected instructions file." >&2
+  elif [ "$PRESERVED_INSTRUCTIONS" -gt 0 ]; then
     echo "  Linked $SOUL_SRC where setup manages the instructions file."
   else
     echo "  Successfully linked $SOUL_SRC as the global primary personality."
@@ -1593,6 +1635,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
       echo "  Add this import to enable the skill policy: @$CLAUDE_SKILL_POLICY"
       echo "  Add this import to enable the authority policy: @$AUTHORITY_POLICY"
       print_claude_rules_hint
+      PRESERVED_INSTRUCTIONS=$((PRESERVED_INSTRUCTIONS + 1))
     fi
   fi
 
@@ -1971,21 +2014,16 @@ if [ "$LINKED_ANY" = true ]; then
   echo "  Prune complete."
 fi
 
+# Section 1 already stopped every other run without a selected CLI. A
+# disconnect gets here after removing what it owns, and still reports it.
 if [ "$LINKED_ANY" = false ]; then
-  if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
-    echo "Error: none of the selected CLIs (${ONLY_CLIS[*]}) were found in PATH." >&2
-  elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
-    echo "Error: no supported Agent CLI found in PATH after skipping ${SKIP_CLIS[*]}." >&2
-  else
-    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode, pi) found in PATH." >&2
-    echo "Please install at least one supported CLI to link these skills." >&2
-  fi
+  report_no_selected_cli
   exit 1
 fi
 
 SETUP_WARNINGS=()
 [ "$SKIPPED_SKILLS" -eq 0 ] || SETUP_WARNINGS+=("$SKIPPED_SKILLS skill links skipped")
-[ "$SKIPPED_SOUL_LINKS" -eq 0 ] || SETUP_WARNINGS+=("$SKIPPED_SOUL_LINKS personality links skipped")
+[ "$PRESERVED_INSTRUCTIONS" -eq 0 ] || SETUP_WARNINGS+=("$PRESERVED_INSTRUCTIONS instruction files not replaced")
 if [ "${#SETUP_WARNINGS[@]}" -gt 0 ]; then
   SETUP_WARNING_SUMMARY="$(printf '%s, ' "${SETUP_WARNINGS[@]}")"
   echo "Setup complete with warnings: ${SETUP_WARNING_SUMMARY%, } because existing paths were preserved." >&2

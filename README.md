@@ -72,6 +72,9 @@ You can also provide the choice non-interactively:
 Without a terminal on stdin, setup never prompts and leaves the soul unchanged.
 Setup checks every prerequisite and settles the soul before it installs or writes
 anything, so a missing tool stops the run before it changes your configuration.
+That includes finding none of the selected CLIs in `PATH`. A `disconnect` run is
+the exception: it still removes the files setup manages, then reports the missing
+CLIs.
 
 `none` leaves existing soul configuration unchanged. `disconnect` removes the
 instruction files setup manages: soul symlinks that point into this repository, the
@@ -123,9 +126,11 @@ version, but it doesn't create the file when it's absent.
 Setup replaces an instructions file only when it manages that file: a wrapper setup
 generated, a link to one of this repository's souls, or a missing or empty regular
 file. Any other file or symlink holds your own instructions. Setup preserves it,
-prints the soul or policy paths to add yourself, and ends with a warning summary.
-This applies to soul activation and to `none` runs. To let setup manage the file,
-move it aside and rerun setup.
+prints the soul or policy paths to add yourself, and ends with a warning summary
+that counts the files it didn't replace. This applies to soul activation and to
+`none` runs. A `none` run doesn't warn about a personal OpenCode `AGENTS.md`,
+because OpenCode loads the baseline and authority policy from `opencode.json`.
+To let setup manage a file, move it aside and rerun setup.
 
 Skills follow the same rule. When a skill destination is an existing directory or
 regular file, setup preserves it and reports that the skill was not linked. To install

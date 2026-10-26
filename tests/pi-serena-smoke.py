@@ -172,13 +172,82 @@ class SerenaConfigTests(unittest.TestCase):
         for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
 
-    def install(self, cli, success=True):
+    def install(self, cli, success=True, installed=False):
         result = subprocess.run(
-            [sys.executable, str(INSTALLER), cli, "/tools with spaces/uvx"],
+            [sys.executable, str(INSTALLER), *(["--installed"] if installed else []),
+             cli, "/tools with spaces/serena" if installed else "/tools with spaces/uvx"],
             env=self.env, capture_output=True, text=True,
         )
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result
+
+    def test_installed_serena_registers_local_executable_for_all_formats(self):
+        for cli, name, key in (
+            ("claude", ".claude.json", "mcpServers"),
+            ("opencode", ".config/opencode/opencode.json", "mcp"),
+            ("codex", ".codex/config.toml", "mcp_servers"),
+        ):
+            with self.subTest(cli=cli):
+                self.install(cli, installed=True)
+                text = (self.home / name).read_text()
+                entry = (tomllib.loads(text) if cli == "codex" else json.loads(text))[key]["serena"]
+                command = entry["command"]
+                arguments = command[1:] if cli == "opencode" else entry["args"]
+                self.assertEqual(command[0] if cli == "opencode" else command, "/tools with spaces/serena")
+                self.assertEqual(arguments[0], "start-mcp-server")
+                self.assertNotIn("--from", arguments)
+
+    def test_installed_serena_migrates_pinned_uvx_entries_and_preserves_options(self):
+        for cli, name, key in (
+            ("claude", ".claude.json", "mcpServers"),
+            ("opencode", ".config/opencode/opencode.json", "mcp"),
+            ("codex", ".codex/config.toml", "mcp_servers"),
+        ):
+            with self.subTest(cli=cli):
+                self.install(cli)
+                path = self.home / name
+                text = path.read_text()
+                if cli == "codex":
+                    data = tomllib.loads(text)
+                    arguments = data[key]["serena"]["args"] + ["--mode", "custom"]
+                    text = "".join(
+                        'args = [\n' + ',\n'.join('  ' + json.dumps(arg) for arg in arguments) + '\n]\n'
+                        if line.startswith('args = ') else line
+                        for line in text.splitlines(keepends=True)
+                    )
+                    path.write_text('# Keep this comment\n[mcp_servers.other]\ncommand = "keep"\n' + text + 'enabled = false\n')
+                else:
+                    data = json.loads(text)
+                    data[key]["serena"]["disabled"] = True
+                    arguments_key = "command" if cli == "opencode" else "args"
+                    data[key]["serena"][arguments_key] += ["--mode", "custom"]
+                    path.write_text(json.dumps(data))
+                self.install(cli, installed=True)
+                text = path.read_text()
+                data = tomllib.loads(text) if cli == "codex" else json.loads(text)
+                entry = data[key]["serena"]
+                command = entry["command"]
+                self.assertEqual(command[0] if cli == "opencode" else command, "/tools with spaces/serena")
+                self.assertNotIn("--from", command if cli == "opencode" else entry["args"])
+                arguments = command if cli == "opencode" else entry["args"]
+                self.assertIn("custom", arguments)
+                if cli == "codex":
+                    self.assertFalse(entry["enabled"])
+                    self.assertTrue(text.startswith('# Keep this comment\n'))
+                    self.assertEqual(data[key]["other"], {"command": "keep"})
+                else:
+                    self.assertTrue(entry["disabled"])
+                original = path.read_bytes()
+                self.install(cli, installed=True)
+                self.assertEqual(path.read_bytes(), original)
+
+    def test_installed_serena_keeps_custom_launcher(self):
+        path = self.home / ".claude.json"
+        path.write_text('{"mcpServers":{"serena":{"command":"personal","args":["custom"]}}}')
+        self.install("claude", installed=True)
+        entry = json.loads(path.read_text())["mcpServers"]["serena"]
+        self.assertEqual(entry["command"], "personal")
+        self.assertEqual(entry["args"], ["custom", "--enable-web-dashboard", "false"])
 
     def test_json_preserves_settings_backups_symlinks_and_reruns(self):
         target = self.home / "dotfiles.json"

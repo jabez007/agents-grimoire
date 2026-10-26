@@ -14,6 +14,9 @@
 #   setup.sh --install-security-tools none # install the optional Gitleaks scanner
 #   setup.sh --install-open-code-review none # install optional OCR delegation CLI
 #   setup.sh --only=pi --with-serena none # configure Pi and the optional Serena MCP server
+#   setup.sh --install-code-intelligence-tools none # install and register Serena and codebase-memory
+#   setup.sh --install-serena --with-serena none # install and register Serena alone
+#   setup.sh --install-codebase-memory --with-codebase-memory none # codebase-memory alone
 #   setup.sh --install-mempalace --with-mempalace none # install and enable MemPalace
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
@@ -22,7 +25,12 @@
 # --install-review-tools authorizes isolated tools and a global npm OCR install.
 # --install-security-tools authorizes a pinned Gitleaks binary in ~/.local/bin.
 # --install-open-code-review authorizes a global npm install of the pinned OCR CLI.
-# --with-serena registers a pinned uvx command with usage reporting and dashboard disabled.
+# --with-serena registers Serena, using pinned uvx unless combined with --install-serena.
+# Serena registration disables usage reporting and the dashboard.
+# --install-serena installs pinned Serena in a persistent isolated uv tool environment.
+# --install-code-intelligence-tools installs and registers both MCP servers.
+# --install-codebase-memory installs a pinned native release in ~/.local/bin.
+# --with-codebase-memory registers an installed codebase-memory stdio command.
 # --install-mempalace installs a pinned isolated uv tool.
 # --with-mempalace registers it and enables supported hooks and transcript import.
 #
@@ -587,6 +595,9 @@ INSTALL_REVIEW_TOOLS=false
 INSTALL_SECURITY_TOOLS=false
 INSTALL_OPEN_CODE_REVIEW=false
 WITH_SERENA=false
+INSTALL_SERENA=false
+INSTALL_CODEBASE_MEMORY=false
+WITH_CODEBASE_MEMORY=false
 INSTALL_MEMPALACE=false
 WITH_MEMPALACE=false
 MEMPALACE_VERSION="3.11.0"
@@ -667,6 +678,25 @@ while [ $# -gt 0 ]; do
     WITH_SERENA=true
     shift
     ;;
+  --install-code-intelligence-tools)
+    INSTALL_SERENA=true
+    INSTALL_CODEBASE_MEMORY=true
+    WITH_CODEBASE_MEMORY=true
+    WITH_SERENA=true
+    shift
+    ;;
+  --install-serena)
+    INSTALL_SERENA=true
+    shift
+    ;;
+  --install-codebase-memory)
+    INSTALL_CODEBASE_MEMORY=true
+    shift
+    ;;
+  --with-codebase-memory)
+    WITH_CODEBASE_MEMORY=true
+    shift
+    ;;
   --install-mempalace)
     INSTALL_MEMPALACE=true
     shift
@@ -722,20 +752,56 @@ cli_enabled() {
   return 0
 }
 
+# Run a callback for each installed client admitted by --only/--skip.
+for_selected_client() {
+  local callback="$1" selected_cli selected_command
+  for selected_cli in codex gemini claude antigravity opencode pi; do
+    cli_enabled "$selected_cli" || continue
+    selected_command="$selected_cli"
+    [ "$selected_cli" != antigravity ] || selected_command=agy
+    command -v "$selected_command" &>/dev/null || continue
+    "$callback" "$selected_cli"
+  done
+}
+
 if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
   echo "Configuring only: ${ONLY_CLIS[*]}"
 elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
   echo "Skipping: ${SKIP_CLIS[*]}"
 fi
 
-if [ "$WITH_SERENA" = true ]; then
-  if ! command -v python3 &>/dev/null || ! command -v uvx &>/dev/null; then
-    echo "Error: --with-serena requires Python 3.11+ and uvx. Install uv and rerun setup." >&2
+if [ "$WITH_SERENA" = true ] || [ "$INSTALL_SERENA" = true ]; then
+  if ! command -v python3 &>/dev/null; then
+    echo "Error: Serena setup requires Python 3.11 or newer." >&2
     exit 1
   fi
   if ! python3 -c 'import tomllib' &>/dev/null; then
     echo "Error: --with-serena requires Python 3.11 or newer." >&2
     exit 1
+  fi
+  if [ "$INSTALL_SERENA" = true ]; then
+    if ! command -v uv &>/dev/null || ! command -v git &>/dev/null; then
+      echo "Error: --install-serena and --install-code-intelligence-tools require uv and Git in PATH." >&2
+      exit 1
+    fi
+  elif ! command -v uvx &>/dev/null; then
+    echo "Error: --with-serena requires Python 3.11+ and uvx. Install uv and rerun setup." >&2
+    exit 1
+  fi
+fi
+
+if [ "$INSTALL_CODEBASE_MEMORY" = true ] || [ "$WITH_CODEBASE_MEMORY" = true ]; then
+  if ! command -v python3 &>/dev/null || ! python3 -c 'import tomllib' &>/dev/null; then
+    echo "Error: codebase-memory setup requires Python 3.11 or newer." >&2
+    exit 1
+  fi
+  if [ "$INSTALL_CODEBASE_MEMORY" = false ]; then
+    CODEBASE_MEMORY_SERVER="$(command -v codebase-memory-mcp || true)"
+    if [ -z "$CODEBASE_MEMORY_SERVER" ] || ! python3 "$PROJECT_ROOT/mcp/install-codebase-memory.py" --check "$CODEBASE_MEMORY_SERVER"; then
+      echo "Error: --with-codebase-memory requires the pinned codebase-memory-mcp in PATH." >&2
+      echo "  Install it separately, or add --install-codebase-memory." >&2
+      exit 1
+    fi
   fi
 fi
 
@@ -765,13 +831,33 @@ if [ "$INSTALL_MEMPALACE" = true ] || [ "$WITH_MEMPALACE" = true ]; then
   fi
 fi
 
-if [ "$WITH_SERENA" = true ] || [ "$WITH_MEMPALACE" = true ]; then
+if [ "$WITH_SERENA" = true ] || [ "$WITH_CODEBASE_MEMORY" = true ] || [ "$WITH_MEMPALACE" = true ]; then
   if cli_enabled pi && command -v pi &>/dev/null; then
     if ! PI_MCP_HELP=$(pi mcp --help 2>&1) || [[ "$PI_MCP_HELP" != *'mcp add'* ]]; then
       echo "Error: Pi needs native MCP support for optional MCP setup. Update Pi and rerun setup." >&2
       exit 1
     fi
   fi
+fi
+
+# Install optional runtimes only after the MCP prerequisite checks above.
+if [ "$INSTALL_SERENA" = true ]; then
+  SERENA_BIN_DIR="$HOME/.local/bin"
+  python3 "$PROJECT_ROOT/mcp/install-serena.py" --install "$(command -v uv)" --bin-dir "$SERENA_BIN_DIR"
+  SERENA_SERVER="$SERENA_BIN_DIR/serena"
+  case ":$PATH:" in
+  *":$SERENA_BIN_DIR:"*) ;;
+  *) echo "  Add $SERENA_BIN_DIR to PATH before using Serena in a new shell." ;;
+  esac
+fi
+if [ "$INSTALL_CODEBASE_MEMORY" = true ]; then
+  CODEBASE_MEMORY_BIN_DIR="$HOME/.local/bin"
+  python3 "$PROJECT_ROOT/mcp/install-codebase-memory.py" --install "$CODEBASE_MEMORY_BIN_DIR"
+  CODEBASE_MEMORY_SERVER="$CODEBASE_MEMORY_BIN_DIR/codebase-memory-mcp"
+  case ":$PATH:" in
+  *":$CODEBASE_MEMORY_BIN_DIR:"*) ;;
+  *) echo "  Add $CODEBASE_MEMORY_BIN_DIR to PATH before using codebase-memory in a new shell." ;;
+  esac
 fi
 
 # --- 1. Check Optional Integration (Beads/bd) ---
@@ -1721,28 +1807,33 @@ if cli_enabled pi && command -v pi &>/dev/null; then
   echo "  Skipping agents: Pi core has no subagent loader."
 fi
 
-# Serena is opt-in and uses the selected client's user scope. Registering a
-# command does not start it or create a Serena project in this checkout.
-if [ "$WITH_SERENA" = true ]; then
-  for serena_cli in codex gemini claude antigravity opencode pi; do
-    cli_enabled "$serena_cli" || continue
-    serena_command="$serena_cli"
-    [ "$serena_cli" != antigravity ] || serena_command=agy
-    command -v "$serena_command" &>/dev/null || continue
-    python3 "$PROJECT_ROOT/mcp/install-serena.py" "$serena_cli" "$(command -v uvx)"
-  done
-fi
+# Register stdio commands without starting servers or indexing this checkout.
+# MemPalace activation also includes its supported hooks and transcript backfill.
+configure_optional_mcp() {
+  local selected_cli="$1"
+  if [ "$WITH_SERENA" = true ]; then
+    if [ "$INSTALL_SERENA" = true ]; then
+      python3 "$PROJECT_ROOT/mcp/install-serena.py" --installed "$selected_cli" "$SERENA_SERVER"
+    else
+      python3 "$PROJECT_ROOT/mcp/install-serena.py" "$selected_cli" "$(command -v uvx)"
+    fi
+  fi
+  if [ "$WITH_CODEBASE_MEMORY" = true ]; then
+    python3 "$PROJECT_ROOT/mcp/install-codebase-memory.py" "$selected_cli" "$CODEBASE_MEMORY_SERVER"
+  fi
+  if [ "$WITH_MEMPALACE" = true ]; then
+    python3 "$PROJECT_ROOT/mcp/install-mempalace.py" "$selected_cli" "$MEMPALACE_SERVER"
+    python3 "$PROJECT_ROOT/mcp/mempalace_capture.py" setup "$selected_cli" "$MEMPALACE_CLI"
+  fi
+}
 
-# MemPalace activation includes supported hooks and selected-client backfill.
+if [ "$WITH_SERENA" = true ] || [ "$WITH_CODEBASE_MEMORY" = true ] || [ "$WITH_MEMPALACE" = true ]; then
+  for_selected_client configure_optional_mcp
+fi
+if [ "$WITH_SERENA" = true ] || [ "$WITH_CODEBASE_MEMORY" = true ]; then
+  echo "Code intelligence setup complete. Restart the selected clients to load MCP servers."
+fi
 if [ "$WITH_MEMPALACE" = true ]; then
-  for mempalace_cli in codex gemini claude antigravity opencode pi; do
-    cli_enabled "$mempalace_cli" || continue
-    mempalace_command="$mempalace_cli"
-    [ "$mempalace_cli" != antigravity ] || mempalace_command=agy
-    command -v "$mempalace_command" &>/dev/null || continue
-    python3 "$PROJECT_ROOT/mcp/install-mempalace.py" "$mempalace_cli" "$MEMPALACE_SERVER"
-    python3 "$PROJECT_ROOT/mcp/mempalace_capture.py" setup "$mempalace_cli" "$MEMPALACE_CLI"
-  done
   echo "MemPalace setup complete. Restart the selected clients to load MCP and auto-save hooks."
 fi
 

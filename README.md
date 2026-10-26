@@ -66,6 +66,9 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --install-security-tools none # install the optional Gitleaks scanner
 ./setup.sh --install-open-code-review none # install optional OCR delegation CLI
 ./setup.sh --only=pi --with-serena none # configure Pi with Serena
+./setup.sh --install-code-intelligence-tools none # install and register both code tools
+./setup.sh --install-serena --with-serena none # install and register Serena
+./setup.sh --install-codebase-memory --with-codebase-memory none # codebase-memory alone
 ./setup.sh --install-mempalace --with-mempalace none # install and register MemPalace
 ```
 
@@ -272,10 +275,99 @@ remaining files, including `agent.json`, for manual cleanup.
 
 ## Optional tools
 
+### Code intelligence bundle
+
+Install Serena and [codebase-memory](https://github.com/DeusData/codebase-memory-mcp),
+then register both for every installed, selected client:
+
+```bash
+./setup.sh --install-code-intelligence-tools none
+./setup.sh --only=claude,codex --install-code-intelligence-tools none
+```
+
+The bundle installs Serena v2.0.0 from its pinned commit in a persistent isolated
+`uv` tool environment and codebase-memory v0.12.1 as a native binary. Both
+executables are available under `~/.local/bin`. Setup verifies Serena's version
+and server command without starting MCP, then registers its local executable.
+Both tools install during setup, including on a machine with neither tool present.
+The bundle requires Python 3.11 or newer, `uv`, Git, and network access. It does
+not require `uvx`. Pi requires native MCP support. `--only` and `--skip` govern
+client registration, while installation is shared across clients.
+
+Use codebase-memory for repository architecture, call paths, dependencies, and
+change impact. Use Serena for precise symbol lookup, references, and code edits.
+Check index freshness and coverage before relying on graph results, then verify
+conclusions against source. Both tools support code navigation, so choose the
+tool that fits the question instead of querying both for every lookup.
+
+Restart the selected clients after setup. To create the first graph, ask the
+agent to index the current repository with codebase-memory. Setup does not start
+either server, index a repository, or change codebase-memory's indexing settings.
+Ordinary setup continues to install neither tool.
+
+### codebase-memory
+
+Install or register codebase-memory independently:
+
+```bash
+./setup.sh --install-codebase-memory none
+./setup.sh --with-codebase-memory none
+./setup.sh --only=pi --install-codebase-memory --with-codebase-memory none
+```
+
+`--install-codebase-memory` installs the pinned v0.12.1 native binary on Linux
+and macOS, for x86-64 or ARM64. Linux uses the static portable release. Setup
+verifies the archive against a SHA-256 digest recorded in this repository,
+checks the staged binary's version, and replaces the executable atomically.
+An existing executable remains in place if a download, checksum, or version
+check fails. Reruns skip the download when the pinned version is already installed.
+macOS also requires its `codesign` command to sign the staged binary.
+
+`--with-codebase-memory` requires the pinned binary in `PATH` unless combined
+with `--install-codebase-memory`. It registers the absolute executable path under
+the `codebase-memory` MCP server name. No language runtime is needed to run the
+native binary. Python 3.11 or newer is needed for Grimoire setup.
+
+Grimoire installs the binary directly instead of running upstream's installer.
+It manages selected-client MCP registration without installing upstream guidance,
+skills, agent profiles, hooks, or shell startup changes. Add `~/.local/bin` to
+your `PATH` to use the CLI in future shells. Existing client entries retain their
+launch options and enabled or disabled state, including custom server locations.
+
+Registration uses the same user configuration files as Serena. It preserves
+unrelated settings, follows config symlinks, and backs up files before changes.
+Invalid JSON or TOML, OpenCode `.jsonc` files, and unsupported nested OpenCode MCP
+configuration cause registration to fail without rewriting those files.
+`disconnect` removes soul configuration only. To remove codebase-memory from a
+client, delete its MCP server entry from that client's configuration.
+
+`python3 tests/code-intelligence-smoke.py` checks installation of both bundled
+tools, client selection, installation failures, archive verification,
+configuration preservation, and reruns using isolated homes and local release
+fixtures. It does not download tools.
+
 ### Serena
 
 [Serena](https://oraios.github.io/serena/) provides symbol search, references, and
-code editing through MCP. Configure it for every installed, selected client with:
+code editing through MCP. Install it and register its local executable with:
+
+```bash
+./setup.sh --install-serena --with-serena none
+./setup.sh --only=claude,codex --install-serena --with-serena none
+```
+
+`--install-serena` installs the pinned v2.0.0 commit using `uv tool install` and
+verifies the resulting `~/.local/bin/serena` executable. It requires Python 3.11
+or newer, `uv`, Git, and network access. Used alone, it installs Serena without
+registering it. Combined with `--with-serena`, it registers that local executable.
+Reruns let `uv` reuse the installed tool environment. Setup never calls Serena's
+client setup or initialization commands.
+
+When installing Serena, setup also migrates existing launch commands that use
+`uvx` with Grimoire's exact pinned source to the local executable. It preserves
+their server options and disabled state. Custom launchers retain their settings.
+
+To register a lazy `uvx` launch command without installing Serena during setup, use:
 
 ```bash
 ./setup.sh --with-serena none
@@ -283,11 +375,11 @@ code editing through MCP. Configure it for every installed, selected client with
 ./setup.sh --only=claude,codex --with-serena none
 ```
 
-This requires Python 3.11 or newer and `uvx`, supplied by
+Registration alone requires Python 3.11 or newer and `uvx`, supplied by
 [uv](https://docs.astral.sh/uv/getting-started/installation/).
 Pi also needs a version with [native MCP support](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md).
-Setup registers a `uvx` launch command pinned to Serena v2.0.0's commit. It does not
-download or start Serena. The client downloads and caches Serena and its dependencies
+With `--with-serena` alone, setup registers a `uvx` launch command pinned to
+Serena v2.0.0's commit. The client downloads and caches Serena and its dependencies
 on first use, which requires network access and Git. Language servers may need
 [additional dependencies](https://oraios.github.io/serena/01-about/020_programming-languages.html).
 
@@ -791,6 +883,7 @@ Verification requires Python 3.11 or newer. To check Pi and Serena setup separat
 
 ```bash
 python3 tests/pi-serena-smoke.py
+python3 tests/code-intelligence-smoke.py
 ```
 
 The live ledger checks run in an isolated temporary git repository and are

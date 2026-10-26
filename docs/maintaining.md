@@ -1,0 +1,144 @@
+# Maintaining the grimoire
+
+This file holds the upkeep notes for this repository: how vendored skills are
+updated, what each adaptation was reviewed against, and which client versions
+were verified. Users installing the grimoire need only the [README](../README.md).
+
+## Updating vendored skills
+
+The complete import catalog is [subtrees.cfg](../.devops/scripts/subtrees.cfg).
+Its entries specify upstream paths and update exceptions. Tracked workflow bodies
+and supporting references, including ECC's two skill files, stay unmodified. The
+six manual skills carry local client invocation metadata in their frontmatter and
+Codex sidecars. Preserve those metadata overlays when updating from upstream.
+
+The frozen `blast-radius`, `create-verification-skill`,
+`deprecation-and-migration`, `idea-refine`, `security-review`, and
+`security-best-practices` entries are locally maintained adaptations. Other
+conflicts are settled by the authority policy or agent prompts.
+
+Start with a clean working tree and choose the source group to update:
+
+```bash
+# Matt Pocock
+.devops/scripts/subtrees.sh --no-gc \
+  mattpocock-tdd mattpocock-diagnosing-bugs mattpocock-improve-codebase-architecture \
+  mattpocock-codebase-design mattpocock-domain-modeling mattpocock-grilling
+
+# pstack's tracked imports
+.devops/scripts/subtrees.sh --no-gc pstack-technical-writing pstack-unslop
+
+# ECC
+.devops/scripts/subtrees.sh --no-gc ecc-api-design ecc-deployment-patterns
+```
+
+Updates create local subtree commits. Review the imported changes and run
+`./tests/verify.sh` before pushing. `--no-gc` preserves unrelated unreachable Git
+objects. Recheck the upstream license notices when updating; the subtree script
+does not refresh the separately retained copies in [`licenses/`](../licenses/).
+
+`blast-radius` is frozen with `skip_update` because its local copy removes
+references to pstack skills that are not included here. Review upstream changes
+and reconcile those references before clearing the flag.
+
+The `retro` and `writing-for-agents` imports are pinned snapshots with
+supporting files. `retro` also carries local invocation metadata. They have no
+subtree ancestry yet and use `skip_update`. Refresh them by reviewing and copying
+the complete upstream directory. Preserve local invocation metadata, then update
+the pinned ref in `subtrees.cfg`. Creating subtree ancestry would require separate
+Git commits; setup does not create those commits.
+
+## Adaptation review history
+
+The deferred `frontend-design` update was reviewed at
+[`dbd4588`](https://github.com/anthropics/skills/commit/dbd4588f9e1033efb41dad4bef2f7947c8993d44)
+and imported without local edits. It allows a single type family, adds line-length
+guidance, and distinguishes motion that responds to an action from decorative
+animation. Its subject clarification applies when the brief lacks that context.
+
+The `idea-refine` adaptation was reviewed against
+[`aeac41d`](https://github.com/addyosmani/agent-skills/commit/aeac41d4d005999432bb7312f7ff06383a91d59d).
+It adopts the upstream workflow boundaries using this collection's `grilling`
+and `prd` skills. It reuses established discovery and each client's available
+tools. The upstream `interview-me` and `spec-driven-development` dependencies
+are not required. The added upstream rationalization table repeats existing
+guidance and is omitted.
+
+The adapted `security-review` is based on GitHub's
+[`613efc8`](https://github.com/github/awesome-copilot/commit/613efc8c21d9b3ce642dff361d17006cd9967e28).
+It replaces the static vulnerable-package watchlist and version-specific report
+examples with current advisory evidence. Language patterns are investigation
+leads that need a verified exploit path. Reviews propose fixes, while requests
+to fix findings authorize the scoped changes and verification.
+
+`security-best-practices` retains its upstream language references and adds the
+shared scanner reference and runner locally. Its reviewed source is
+[`49f948f`](https://github.com/openai/skills/commit/49f948faa9258a0c61caceaf225e179651397431).
+The import is frozen so upstream updates receive review alongside this addition.
+The runner was verified with Gitleaks 8.30.1.
+
+The six Matt imports were reviewed together at
+[`5beb35b`](https://github.com/mattpocock/skills/commit/5beb35b040e3de97e54fa9e386d7e42d15c295c2).
+They use `GLOSSARY.md` for new domain glossaries. The authority policy preserves
+existing projects' `CONTEXT.md` and `CONTEXT-MAP.md` conventions without creating
+duplicate glossaries or renaming project files. The pstack writing pair was reviewed
+at [`88d4751`](https://github.com/cursor/plugins/commit/88d47514b82e7c44f00f2b2a72ff6dd12158038c).
+
+The two pilot adaptations, `create-verification-skill` and
+`deprecation-and-migration`, record their source revisions and frozen update
+entries in `subtrees.cfg`. The verification generator uses the project's local
+skill convention and keeps prerequisite fixes within the requested scope. The
+migration skill checks mixed-version writers and distinguishes application
+rollback from data recovery.
+
+## Verified client versions
+
+### OpenCode 2
+
+Native skill omission and explicit activation were verified with OpenCode 2
+`0.0.0-beta-19271`, installed as `@opencode-ai/cli` with the `opencode2` executable.
+The stable `opencode-ai` package and `opencode` executable remain a separate 1.x
+installation. Repeat these checks after client upgrades.
+
+This verifies OpenCode 2 skill invocation, not full setup compatibility. The
+tested beta loaded project `AGENTS.md` but omitted files from configured
+`instructions` lists in captured requests, using both global and project config.
+Setup uses that list for the baseline and the authority policy. Full OpenCode 2
+setup support requires resolving this loading gap and checking the other
+configuration formats before migration. See the
+[OpenCode 2 instruction configuration](https://opencode.ai/v2/docs/instructions#configuration)
+for the documented behavior. Setup does not add a workaround for this beta.
+
+### Manual skill invocation
+
+`tests/skill-invocation-native.py` was last verified with Codex 0.163.0, Claude
+Code 2.1.304, and OpenCode 2 `0.0.0-beta-19271`.
+
+### MemPalace
+
+MemPalace 3.11.0 was exercised through real uv installation, repeat setup, and
+MCP `initialize` and `tools/list` calls in an isolated home. Codex and Claude
+recognized the generated registrations, and OpenCode 1.x connected to the server.
+Codex also recognized all three generated hooks and required explicit trust.
+Gemini, Antigravity, and Pi have configuration-fixture coverage, without live
+client verification. These checks do not assess memory retrieval quality.
+
+## Pilot fixtures
+
+The pilot verification output is packaged under
+[`tests/fixtures/verify-grimoire`](../tests/fixtures/verify-grimoire/SKILL.md).
+`python3 tests/skill-pilot-smoke.py` copies it into a disposable project's local
+skill directory, drives the real setup script in an isolated home, and checks
+that evidence survives cleanup. Pi's discovery executable is a stub, so this
+does not prove that a live Pi runtime loads the installed instructions.
+
+The same command runs a SQLite migration pilot with separate old and new
+consumers. It demonstrates stale data from an unsynchronized old writer,
+compatible writes through a backfill and read cutover, a destructive contract
+step, and recovery from a backup. It does not establish production lock behavior,
+concurrent transaction safety, or live rollout readiness.
+
+[`tests/skill-scenarios.md`](../tests/skill-scenarios.md) defines manual
+model-behavior checks for routing, settled requirements, glossary compatibility,
+security-fix authority, and the new workflows. The automated suite checks
+packaging and real local operations; it does not grade model instruction-following.

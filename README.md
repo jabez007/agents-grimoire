@@ -31,6 +31,27 @@ Agents, skills, souls, and commands for AI coding CLIs, kept in one repository.
   to stop for the user. This file settles those cases ahead of any skill.
 - **Commands** (`commands/`). Slash commands. There is one, `commit`.
 
+## Agents, skills, and souls
+
+A skill is a set of instructions that the CLI adds to the current session when a task
+matches the skill's description. It shares the session's context and tools. Write one
+for a technique that should apply wherever it's relevant, such as `tdd` or
+`api-design`. A skill is still a prompt, so the model can skip or misapply a step.
+Tests and review catch that. The skill alone doesn't.
+
+An agent runs in its own context with its own prompt and tool list, and returns a
+summary when it finishes. Write one for a role: work that needs a fresh context,
+different tool permissions, or a handoff to another agent. `paranoid-reviewer` is an
+agent so that it can review without file-editing tools.
+
+A soul sets the voice and stance, following the
+[OpenClaw soul pattern](https://docs.openclaw.ai/concepts/soul). Agents set what gets
+done. Keeping them apart lets you swap an agent's role and keep its personality, or
+use one soul across several agents.
+
+[`docs/building-modular-agentic-software-development.md`](docs/building-modular-agentic-software-development.md)
+is the research report behind the role-based agent design.
+
 ## Installation
 
 Run the setup script and select a soul, continue without changing the current soul,
@@ -48,9 +69,17 @@ You can also provide the choice non-interactively:
 ./setup.sh disconnect
 ```
 
-`none` leaves existing soul configuration unchanged. `disconnect` removes soul
-symlinks that point into this repository and the Claude, Codex, Gemini, OpenCode, and Pi
-wrappers that setup generated. It preserves unrelated regular files and symlinks.
+Without a terminal on stdin, setup never prompts and leaves the soul unchanged.
+Setup checks every prerequisite and settles the soul before it installs or writes
+anything, so a missing tool stops the run before it changes your configuration.
+
+`none` leaves existing soul configuration unchanged. `disconnect` removes the
+instruction files setup manages: soul symlinks that point into this repository, the
+Claude, Codex, Gemini, OpenCode, and Pi wrappers that setup generated, and
+`~/.agents/AGENTS.md`. The Claude, Codex, Gemini, and Pi wrappers also carry the
+engineering baseline and authority policy, so those go too. Rerun setup with
+`none` to restore them without a soul. `disconnect` preserves unrelated regular
+files and symlinks, and leaves hooks and MCP registrations in place.
 
 ### Selecting CLIs
 
@@ -61,19 +90,11 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --only=claude              # configure Claude Code and nothing else
 ./setup.sh --only=claude,codex none   # several at once, leaving the soul unchanged
 ./setup.sh --skip=gemini none         # everything except Gemini
-./setup.sh --install-beads none       # explicitly install/update the optional bd CLI
-./setup.sh --install-review-tools none # install supported reviewer tools
-./setup.sh --install-security-tools none # install the optional Gitleaks scanner
-./setup.sh --install-open-code-review none # install optional OCR delegation CLI
-./setup.sh --only=pi --with-serena none # configure Pi with Serena
-./setup.sh --install-code-intelligence-tools none # install and register both code tools
-./setup.sh --install-serena --with-serena none # install and register Serena
-./setup.sh --install-codebase-memory --with-codebase-memory none # codebase-memory alone
-./setup.sh --install-mempalace --with-mempalace none # install and register MemPalace
 ```
 
 Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex`, `opencode`, and `pi`.
-Both flags take comma-separated lists and cannot be combined.
+Both flags take comma-separated lists and cannot be combined. The
+[optional tools](#optional-tools) add their own flags.
 
 ## What setup installs
 
@@ -89,31 +110,40 @@ Both flags take comma-separated lists and cannot be combined.
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
 
-Activating a soul also writes `~/.agents/AGENTS.md`. That path is the cross-CLI
-AGENTS.md convention, not any one CLI's file. Codex reads its own instructions from
-`~/.codex/AGENTS.md`, and `~/.agents/skills/` is where Codex finds skills. So setup
-writes the shared file whenever a soul is activated, and `--only` and `--skip` never
-withhold it. The file is a generated copy of the baseline, the soul, and the authority
-policy, like the Codex file. A `none` run regenerates a managed copy and upgrades a
-soul link from an earlier version, but it doesn't create the file when it's absent.
+Activating a soul writes every soul file in the table for the CLIs that `--only` and
+`--skip` select, whether or not that CLI is installed. It also writes
+`~/.agents/AGENTS.md`. That path is the cross-CLI AGENTS.md convention, not any one
+CLI's file. Codex reads its own instructions from `~/.codex/AGENTS.md`, and
+`~/.agents/skills/` is where Codex finds skills. So setup writes the shared file
+whenever a soul is activated, and `--only` and `--skip` never withhold it. The file is
+a generated copy of the baseline, the soul, and the authority policy, like the Codex
+file. A `none` run regenerates a managed copy and upgrades a soul link from an earlier
+version, but it doesn't create the file when it's absent.
 
-When a skill destination is an existing directory or regular file, setup preserves
-it and reports that the skill was not linked. The run ends with a warning summary.
-To install that skill, move the conflicting path aside and rerun setup.
+Setup replaces an instructions file only when it manages that file: a wrapper setup
+generated, a link to one of this repository's souls, or a missing or empty regular
+file. Any other file or symlink holds your own instructions. Setup preserves it,
+prints the soul or policy paths to add yourself, and ends with a warning summary.
+This applies to soul activation and to `none` runs. To let setup manage the file,
+move it aside and rerun setup.
+
+Skills follow the same rule. When a skill destination is an existing directory or
+regular file, setup preserves it and reports that the skill was not linked. To install
+that skill, move the conflicting path aside and rerun setup.
 
 ### Claude Code
 
-Setup generates `~/.claude/CLAUDE.md` with an `@` import for
-[`claude/skill-loading.md`](claude/skill-loading.md). Soul activation adds a second import
-for the selected soul. The policy asks Claude to select the workflow for the requested
-result and load its supporting skills through the native Skill tool. The authority
-policy assigns discovery, interviewing, and PRD drafting to separate phases so that
-loading another skill does not repeat an interview.
+Setup generates `~/.claude/CLAUDE.md` with `@` imports for the engineering
+baseline, the selected soul, [`claude/skill-loading.md`](claude/skill-loading.md),
+and the authority policy, in that order. The skill-loading policy asks Claude to
+select the workflow for the requested result and load its supporting skills through
+the native Skill tool. The authority policy assigns discovery, interviewing, and PRD
+drafting to separate phases so that loading another skill does not repeat an
+interview. `forge-master` passes its subagent rules to every executor it dispatches.
 
-The wrapper also imports the engineering baseline, ahead of the soul, and the
-authority policy. Setup appends either import when a managed wrapper from an earlier
-version lacks it. `forge-master` passes its subagent rules to every
-executor it dispatches.
+When a managed wrapper from an earlier version lacks the baseline or authority
+import, a `none` run adds it in place and keeps any lines you added. The baseline
+goes ahead of the soul and the authority policy goes last.
 
 Claude setup requires Python 3. It merges a `UserPromptSubmit` command hook into
 `~/.claude/settings.json`. The hook reads this checkout's `skills/unslop/SKILL.md`
@@ -126,23 +156,21 @@ Setup preserves other settings and hooks, backs up settings before changes, and
 avoids duplicate hooks on reruns. It replaces only command hooks with the suffix
 `# agents-grimoire: unslop`. Invalid settings cause setup to fail without rewriting
 the settings file. `--only` and `--skip` control hook installation along with the
-other Claude configuration. `disconnect` removes soul configuration only, so the
-unslop hook remains installed. To remove it, delete the marked command hook from
-`~/.claude/settings.json`.
+other Claude configuration. `disconnect` leaves the unslop hook installed. To
+remove it, delete the marked command hook from `~/.claude/settings.json`.
 
-If an unrelated regular file already occupies `~/.claude/CLAUDE.md`, setup adopts
-it only when it is empty. Setup preserves non-empty regular files and unrelated
-symlinks, then prints the policy import to add manually. Replace any condensed
-unslop guidance in personal instructions with that import so the hook supplies the
-current rules. Start a new Claude session after setup to load the changed instructions.
+If your own instructions already occupy `~/.claude/CLAUDE.md`, setup prints the
+imports to add. Replace any condensed unslop guidance in personal instructions with
+the skill-loading import so the hook supplies the current rules. Start a new Claude
+session after setup to load the changed instructions.
+
 Claude skills with `disable-model-invocation: true` remain manual-only. The
 authority policy separately requires the `unslop` writing reference on every task,
 including when its command is manual-only. Claude gets the reference from the
 hook; other CLIs read the registered skill file when its contents are absent from
-context.
-For human documentation, the policy also requires reading `technical-writing`
-as a reference. Reading either reference does not invoke its command or authorize
-extra files.
+context. For human documentation, the policy also requires reading
+`technical-writing` as a reference. Reading either reference does not invoke its
+command or authorize extra files.
 
 See Claude Code's documentation for
 [`CLAUDE.md` imports](https://code.claude.com/docs/en/memory#import-additional-files),
@@ -154,9 +182,9 @@ and [`UserPromptSubmit` hooks](https://code.claude.com/docs/en/hooks#userprompts
 Codex can't import files, so setup generates `~/.codex/AGENTS.md` with copies of the
 engineering baseline, the selected soul, and the authority policy, in that order.
 Comment lines in the file record the sources. Each `none` run regenerates the copies,
-so rerun setup after editing any source.
-Setup upgrades a direct soul link from an earlier version, adopts a missing or empty
-file, and preserves anything else.
+so rerun setup after editing any source. Setup upgrades a direct soul link from an
+earlier version and adopts a missing or empty file. It preserves any other file,
+including during soul activation.
 
 Manual skills set `policy.allow_implicit_invocation: false` in `agents/openai.yaml`.
 Codex omits them from automatic skill guidance while keeping explicit `$skill-name`
@@ -179,7 +207,7 @@ including `/commit`. Templates ask Pi to run the Git context commands because Pi
 does not execute Gemini's `!{command}` substitutions. Arguments use `$ARGUMENTS`.
 
 Set `PI_CODING_AGENT_DIR` to use another agent directory. Setup uses it for instructions,
-skills, prompts, and Serena configuration. Run `/reload` in Pi after setup.
+skills, prompts, and MCP configuration. Run `/reload` in Pi after setup.
 Pi core has no subagent loader, so setup skips agent manifests. An extension would
 need its own agent format and permissions mapping.
 
@@ -190,34 +218,26 @@ Having an OpenCode-native global instructions file prevents its Claude Code
 compatibility fallback from loading `~/.claude/CLAUDE.md` and exposing Claude-only
 imports. Setup adopts a missing or empty regular file, preserves unrelated files and
 symlinks, and keeps an existing soul link unchanged on `none`. Selecting a soul replaces
-the wrapper with the usual direct link. `disconnect` removes either managed form.
+the marker file with a direct link to the soul. `disconnect` removes either managed form.
 
 OpenCode loads the engineering baseline and the authority policy through the
-`instructions` list in `~/.config/opencode/opencode.json`. Setup adds the paths with Python 3, keeps your other
-settings, and backs up the file before changing it. It leaves an `opencode.jsonc` or an
-unparseable file alone and prints the path to add yourself.
+`instructions` list in `~/.config/opencode/opencode.json`. Setup adds the paths with
+Python 3, keeps your other settings, and backs up the file before changing it. It
+leaves an `opencode.jsonc` or an unparseable file alone and prints the paths to add
+yourself.
 
-Support targets current OpenCode 1.x and OpenCode 2. Update an old installation
-before investigating compatibility issues. Manual skills use string metadata
-`opencode/autoinvoke: "false"` and `opencode/slash: "true"`, alongside
-`disable-model-invocation: true`. OpenCode 2 hides them from automatic guidance
-and permits explicit selection. Stable 1.19.3 still advertises them automatically
-despite those fields. The authority policy tells the agent to wait for invocation,
-but this is not native enforcement. Setup adds no permission workaround.
+Setup supports OpenCode 1.x. Update an old installation before investigating
+compatibility issues. OpenCode 2 is not yet supported: a tested beta ignored the
+global `instructions` list, so the baseline and authority policy would not load.
+Skill invocation does work there. See [Maintaining](docs/maintaining.md#opencode-2)
+for the verified versions.
 
-Native omission and explicit activation were verified with OpenCode 2
-`0.0.0-beta-19271`, installed as `@opencode-ai/cli` with the `opencode2` executable.
-The stable `opencode-ai` package and `opencode` executable remain a separate 1.x
-installation. The checks below should be repeated after client upgrades.
-
-This verifies OpenCode 2 skill invocation, not full setup compatibility. The
-tested beta loaded project `AGENTS.md` but omitted files from configured
-`instructions` lists in captured requests, using both global and project config.
-The existing setup helper uses that list for the baseline and the authority policy. Full OpenCode
-2 setup support requires resolving this loading gap and checking the other
-configuration formats before migration. See the
-[OpenCode 2 instruction configuration](https://opencode.ai/v2/docs/instructions#configuration)
-for the documented behavior. Setup does not add a workaround for this beta.
+Manual skills use string metadata `opencode/autoinvoke: "false"` and
+`opencode/slash: "true"`, alongside `disable-model-invocation: true`. OpenCode 2
+hides them from automatic guidance and permits explicit selection. Stable 1.19.3
+still advertises them automatically despite those fields. The authority policy tells
+the agent to wait for invocation, but this is not native enforcement. Setup adds no
+permission workaround.
 
 ### Gemini CLI and Antigravity
 
@@ -275,6 +295,40 @@ remaining files, including `agent.json`, for manual cleanup.
 
 ## Optional tools
 
+Ordinary setup installs none of these. Each flag below authorizes one install, and
+can be combined with the others and with `--only` or `--skip`:
+
+```bash
+./setup.sh --install-beads none                    # install or update the bd CLI
+./setup.sh --install-review-tools none             # install supported reviewer tools
+./setup.sh --install-security-tools none           # install the Gitleaks scanner
+./setup.sh --install-open-code-review none         # install the OCR delegation CLI
+./setup.sh --install-code-intelligence-tools none  # install and register Serena and codebase-memory
+./setup.sh --install-serena --with-serena none     # install and register Serena alone
+./setup.sh --install-codebase-memory --with-codebase-memory none # codebase-memory alone
+./setup.sh --install-mempalace --with-mempalace none # install and register MemPalace
+```
+
+The MCP registrations below use these user configuration files:
+
+| Client | User configuration | Serena context |
+| :--- | :--- | :--- |
+| Claude Code | `~/.claude.json` | `claude-code` |
+| Codex | `$CODEX_HOME/config.toml`, default `~/.codex/config.toml` | `codex` |
+| Gemini CLI | `~/.gemini/settings.json` | `ide` |
+| Antigravity CLI | `~/.gemini/config/mcp_config.json` | `antigravity` |
+| OpenCode | `~/.config/opencode/opencode.json` | `ide` |
+| Pi | `~/.pi/agent/mcp.json`, or under `PI_CODING_AGENT_DIR` | `ide` |
+
+Registration preserves unrelated settings, follows config symlinks, backs up files
+before changes, and adds no duplicate entries on reruns. Invalid JSON or TOML,
+OpenCode `.jsonc` files, and unsupported nested OpenCode MCP configuration cause
+registration to fail without rewriting those files. Pi needs a version with
+[native MCP support](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md).
+`disconnect` leaves MCP registrations in place. To remove a server from a client,
+delete its entry from that client's configuration. Restart the selected clients
+after setup and check their MCP server lists. For Pi, run `pi mcp list` or use `/mcp`.
+
 ### Code intelligence bundle
 
 Install Serena and [codebase-memory](https://github.com/DeusData/codebase-memory-mcp),
@@ -289,10 +343,9 @@ The bundle installs Serena v2.0.0 from its pinned commit in a persistent isolate
 `uv` tool environment and codebase-memory v0.12.1 as a native binary. Both
 executables are available under `~/.local/bin`. Setup verifies Serena's version
 and server command without starting MCP, then registers its local executable.
-Both tools install during setup, including on a machine with neither tool present.
 The bundle requires Python 3.11 or newer, `uv`, Git, and network access. It does
-not require `uvx`. Pi requires native MCP support. `--only` and `--skip` govern
-client registration, while installation is shared across clients.
+not require `uvx`. `--only` and `--skip` govern client registration, while
+installation is shared across clients.
 
 Use codebase-memory for repository architecture, call paths, dependencies, and
 change impact. Use Serena for precise symbol lookup, references, and code edits.
@@ -300,10 +353,9 @@ Check index freshness and coverage before relying on graph results, then verify
 conclusions against source. Both tools support code navigation, so choose the
 tool that fits the question instead of querying both for every lookup.
 
-Restart the selected clients after setup. To create the first graph, ask the
-agent to index the current repository with codebase-memory. Setup does not start
-either server, index a repository, or change codebase-memory's indexing settings.
-Ordinary setup continues to install neither tool.
+To create the first graph, ask the agent to index the current repository with
+codebase-memory. Setup does not start either server, index a repository, or change
+codebase-memory's indexing settings.
 
 ### codebase-memory
 
@@ -325,26 +377,15 @@ macOS also requires its `codesign` command to sign the staged binary.
 
 `--with-codebase-memory` requires the pinned binary in `PATH` unless combined
 with `--install-codebase-memory`. It registers the absolute executable path under
-the `codebase-memory` MCP server name. No language runtime is needed to run the
-native binary. Python 3.11 or newer is needed for Grimoire setup.
+the `codebase-memory` MCP server name. The native binary needs no language
+runtime, but both flags need Python 3.11 or newer to run setup's installer and
+configuration helpers.
 
 Grimoire installs the binary directly instead of running upstream's installer.
 It manages selected-client MCP registration without installing upstream guidance,
 skills, agent profiles, hooks, or shell startup changes. Add `~/.local/bin` to
 your `PATH` to use the CLI in future shells. Existing client entries retain their
 launch options and enabled or disabled state, including custom server locations.
-
-Registration uses the same user configuration files as Serena. It preserves
-unrelated settings, follows config symlinks, and backs up files before changes.
-Invalid JSON or TOML, OpenCode `.jsonc` files, and unsupported nested OpenCode MCP
-configuration cause registration to fail without rewriting those files.
-`disconnect` removes soul configuration only. To remove codebase-memory from a
-client, delete its MCP server entry from that client's configuration.
-
-`python3 tests/code-intelligence-smoke.py` checks installation of both bundled
-tools, client selection, installation failures, archive verification,
-configuration preservation, and reruns using isolated homes and local release
-fixtures. It does not download tools.
 
 ### Serena
 
@@ -377,20 +418,10 @@ To register a lazy `uvx` launch command without installing Serena during setup, 
 
 Registration alone requires Python 3.11 or newer and `uvx`, supplied by
 [uv](https://docs.astral.sh/uv/getting-started/installation/).
-Pi also needs a version with [native MCP support](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md).
 With `--with-serena` alone, setup registers a `uvx` launch command pinned to
 Serena v2.0.0's commit. The client downloads and caches Serena and its dependencies
 on first use, which requires network access and Git. Language servers may need
 [additional dependencies](https://oraios.github.io/serena/01-about/020_programming-languages.html).
-
-| Client | User configuration | Serena context |
-| :--- | :--- | :--- |
-| Claude Code | `~/.claude.json` | `claude-code` |
-| Codex | `$CODEX_HOME/config.toml`, default `~/.codex/config.toml` | `codex` |
-| Gemini CLI | `~/.gemini/settings.json` | `ide` |
-| Antigravity CLI | `~/.gemini/config/mcp_config.json` | `antigravity` |
-| OpenCode | `~/.config/opencode/opencode.json` | `ide` |
-| Pi | `~/.pi/agent/mcp.json`, or under `PI_CODING_AGENT_DIR` | `ide` |
 
 Setup disables [Serena usage reporting](https://oraios.github.io/serena/02-usage/050_configuration.html#usage-reporting)
 with `SERENA_USAGE_REPORTING=false` in the server's environment. Reruns add this opt-out
@@ -400,19 +431,11 @@ options, and disabled state. OpenCode uses its `environment` field. Setup also a
 existing dashboard flags to keep it disabled. Setup refuses remote
 Serena entries because their reporting policy must be configured on the remote server.
 
-Setup preserves other settings, backs up files before changes, and avoids duplicate
-entries on reruns. Invalid JSON or TOML and OpenCode configurations with a `.jsonc` file
-cause Serena setup to fail without rewriting those files. Update such configurations manually.
-
 The launch command uses `--project-from-cwd` so Serena selects the client's current
 project. Antigravity uses explicit project activation instead. Ask the agent to
 activate your project if it was not selected automatically, then read Serena's initial
 instructions. See [Serena's client setup](https://oraios.github.io/serena/02-usage/030_clients.html)
 and [Antigravity's MCP configuration](https://antigravity.google/docs/mcp).
-
-Restart your client after configuration and check its MCP server list. For Pi, run
-`pi mcp list` or use `/mcp`. `disconnect` removes soul configuration only. To remove
-Serena, delete its server entry from the relevant client configuration.
 
 ### MemPalace
 
@@ -434,13 +457,10 @@ Setup reports when the directory needs to be added to `PATH`.
 
 `--with-mempalace` requires Python 3.11 or newer and the tested MemPalace 3.11.0
 CLI and `mempalace-mcp` in `PATH`, or the combined installation above. It registers
-an absolute executable path with `--transport stdio`. It uses the same six user
-configuration locations listed under Serena, respects `--only` and `--skip`,
-and honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `PI_CODING_AGENT_DIR`.
-Pi requires native MCP support.
-The OpenCode entry uses the supported 1.x configuration format; the OpenCode 2
-setup limitations described above still apply. An existing OpenCode 2
-`mcp.servers` layout is preserved and requires manual configuration.
+an absolute executable path with `--transport stdio`. It respects `--only` and
+`--skip`, and honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `PI_CODING_AGENT_DIR`.
+The OpenCode entry uses the supported 1.x configuration format. An existing
+OpenCode 2 `mcp.servers` layout is preserved and requires manual configuration.
 
 For Claude Code and Codex, `--with-mempalace` also installs auto-save hooks and
 imports existing transcripts. Claude imports `<claude-profile>/projects`.
@@ -450,7 +470,8 @@ example above leaves Codex and OpenCode configuration and history untouched.
 Selection does not remove earlier registrations or memories from other clients.
 
 Setup merges hooks into Claude's `settings.json` or Codex's `hooks.json`,
-preserving personal hooks and the existing `unslop` hook. Auto-save runs on
+preserving personal hooks and the existing `unslop` hook. Reruns add no duplicate
+managed hooks. Auto-save runs on
 `Stop`, `PreCompact`, and `SessionEnd`. Stop and SessionEnd saves run in the
 background. **In Codex, review and trust the installed hooks through `/hooks`
 before auto-save can run.** See the [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks).
@@ -470,34 +491,12 @@ Codex capture, local `mempalace-mcp` entries can supply `--palace`, `--backend`,
 and environment values. Disabled entries skip hooks and import. Custom commands,
 remote connections, or unsupported arguments cause capture setup to stop with
 an explanation, preserving the registration. New entries disable Chroma telemetry.
-Setup backs up changed files and preserves unrelated settings and symlinks.
-Reruns add no duplicate entries or managed hooks. Invalid JSON or TOML and
-OpenCode `.jsonc` configurations require manual configuration.
 
-Restart the configured client and check its MCP server list. Auto-save failures
-record a generic status in
+Auto-save failures record a generic status in
 `${XDG_STATE_HOME:-~/.local/state}/agents-grimoire/mempalace/capture.log` without
-transcript content. Rerun setup to retry history imports. `disconnect` leaves
-MemPalace configuration in place. To disconnect it, remove its MCP entry and
-the hooks marked `# agents-grimoire: mempalace` from that client's settings.
-
-`python3 tests/mempalace-smoke.py` checks installation, configuration, capture,
-selection, and repeat imports in isolated homes without network access.
-For an installed MemPalace 3.11.0 runtime, run the additional storage checks:
-
-```bash
-python3 tests/mempalace-native.py --bin-dir ~/.local/bin
-```
-
-These checks use synthetic transcripts, temporary SQLite storage, and a local
-fake embedding endpoint. They do not read your history or download a model.
-
-MemPalace 3.11.0 was also exercised through real uv installation, repeat setup,
-and MCP `initialize` and `tools/list` calls in an isolated home. Codex and Claude
-recognized the generated registrations, and OpenCode 1.x connected to the server.
-Codex also recognized all three generated hooks and required explicit trust.
-Gemini, Antigravity, and Pi have configuration-fixture coverage, without live
-client verification. These checks do not assess memory retrieval quality.
+transcript content. Rerun setup to retry history imports. To disconnect MemPalace,
+remove its MCP entry and the hooks marked `# agents-grimoire: mempalace` from that
+client's settings.
 
 ### Beads
 
@@ -581,18 +580,15 @@ executable's version before replacing an existing installation and reports when
 the directory needs to be added to `PATH`. A repeat run keeps the pinned version
 without downloading it again. Other platforms require a separate installation.
 
-Normal setup does not install Gitleaks. The flag is independent of
-`--install-review-tools`; combine them to install both toolsets. Semgrep, Bandit,
-and `govulncheck` remain under the existing review-tool option. Reviews prefer a
-project's existing scanner, and the skills do not install tools during an audit.
-This option installs the scanner without running scans or adding hooks or CI.
+The flag is independent of `--install-review-tools`; combine them to install both
+toolsets. Semgrep, Bandit, and `govulncheck` remain under the review-tool option.
+Reviews prefer a project's existing scanner, and the skills do not install tools
+during an audit. This option installs the scanner without running scans or adding
+hooks or CI.
 
 The installer is [security/install-gitleaks.py](security/install-gitleaks.py).
 Its pinned checksums come from the
 [official 8.30.1 release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1).
-`python3 tests/security-tools-smoke.py` checks download failures, checksum and
-executable verification, supported platforms, upgrades, and repeat runs without
-network access. The setup smoke test checks flag routing and failure reporting.
 
 ### Open Code Review delegation
 
@@ -611,9 +607,9 @@ configuration is required.
 This option requires npm, Node.js >= 14, and Git >= 2.41. It installs
 `@alibaba-group/open-code-review@1.12.9` globally and verifies that `ocr` resolves
 to Open Code Review and supports `delegate preview` and `delegate rule`.
-Keep npm's global bin directory in `PATH`. Both flags can be combined with
-`--install-beads`. Passing both reviewer flags installs OCR once.
-Ordinary setup detects an existing OCR installation without installing packages.
+Keep npm's global bin directory in `PATH`. Passing both reviewer flags installs
+OCR once. Ordinary setup detects an existing OCR installation without installing
+packages.
 
 The reviewer uses `ocr delegate preview` for the requested Git scope, then
 `ocr delegate rule` for the selected paths. It checks exclusions and performs
@@ -665,11 +661,7 @@ instruction in both rules from its `python.md`, under the
 in this repository rather than updated through Git subtrees.
 
 Two pilot adaptations are also maintained here: `create-verification-skill`
-from Lauren Tan and `deprecation-and-migration` from Addy Osmani. Their source
-revisions and frozen update entries are recorded in `subtrees.cfg`. The verification
-generator uses the project's local skill convention and keeps prerequisite fixes
-within the requested scope. The migration skill checks mixed-version writers and
-distinguishes application rollback from data recovery.
+from Lauren Tan and `deprecation-and-migration` from Addy Osmani.
 
 The local [incremental-implementation skill](skills/incremental-implementation/SKILL.md)
 replaces the former Addy Osmani import with self-contained guidance for staged work.
@@ -679,7 +671,7 @@ ECC's [contract verification](https://github.com/affaan-m/ECC/blob/5064474d4d762
 and pstack's [runtime evidence](https://github.com/cursor/plugins/blob/main/pstack/skills/blast-radius/SKILL.md).
 These are design references, not required companion skills.
 
-### Vendored skills and updates
+### Vendored skills
 
 The following collections have MIT notices outside their imported skill directories.
 Those notices are retained separately because subtree extraction omits them.
@@ -693,40 +685,14 @@ Those notices are retained separately because subtree extraction omits them.
 | [GitHub](https://github.com/github/awesome-copilot) | `prd`, `security-review` | [MIT, GitHub](licenses/github-awesome-copilot.txt) |
 
 The complete import catalog, including other sources, is
-[subtrees.cfg](.devops/scripts/subtrees.cfg). Its entries specify upstream paths
-and update exceptions. Tracked workflow bodies and supporting references,
-including ECC's two skill files, stay unmodified. The six manual skills carry
-local client invocation metadata in their frontmatter and Codex sidecars.
-Preserve those metadata overlays when updating from upstream.
-The frozen `blast-radius`, `create-verification-skill`,
-`deprecation-and-migration`, `idea-refine`, `security-review`, and
-`security-best-practices` entries are locally maintained adaptations. Other
-conflicts are settled by the authority policy or agent prompts.
-
-The deferred `frontend-design` update was reviewed at
-[`dbd4588`](https://github.com/anthropics/skills/commit/dbd4588f9e1033efb41dad4bef2f7947c8993d44)
-and imported without local edits. It allows a single type family, adds line-length
-guidance, and distinguishes motion that responds to an action from decorative
-animation. Its subject clarification applies when the brief lacks that context.
-
-The `idea-refine` adaptation was reviewed against
-[`aeac41d`](https://github.com/addyosmani/agent-skills/commit/aeac41d4d005999432bb7312f7ff06383a91d59d).
-It adopts the upstream workflow boundaries using this collection's `grilling`
-and `prd` skills. It reuses established discovery and each client's available
-tools. The upstream `interview-me` and `spec-driven-development` dependencies
-are not required. The added upstream rationalization table repeats existing
-guidance and is omitted.
+[subtrees.cfg](.devops/scripts/subtrees.cfg). To update an import, and for the
+upstream revision each adaptation was reviewed against, see
+[Maintaining the grimoire](docs/maintaining.md).
 
 For security reviews, `security-best-practices` covers Python,
 JavaScript/TypeScript, and Go. The adapted `security-review` covers Java, PHP,
 Ruby, and Rust. Mixed-language reviews use both where relevant and return one
-report. General debugging does not activate either workflow. The adaptation is
-based on GitHub's
-[`613efc8`](https://github.com/github/awesome-copilot/commit/613efc8c21d9b3ce642dff361d17006cd9967e28).
-It replaces the static vulnerable-package watchlist and version-specific report
-examples with current advisory evidence. Language patterns are investigation
-leads that need a verified exploit path. Reviews propose fixes, while requests
-to fix findings authorize the scoped changes and verification.
+report. General debugging does not activate either workflow.
 
 Both security workflows use the same
 [secret-scanning guidance](skills/security-best-practices/references/secret-scanning.md).
@@ -738,154 +704,84 @@ and coverage limits. It does not install scanners or change hooks, allowlists,
 or baselines. Gitleaks remains optional for setup and the skill collection;
 `setup.sh --install-security-tools none` installs it only when requested.
 
-`security-best-practices` retains its upstream language references and adds the
-shared scanner reference and runner locally. Its reviewed source is
-[`49f948f`](https://github.com/openai/skills/commit/49f948faa9258a0c61caceaf225e179651397431).
-The import is frozen so upstream updates receive review alongside this addition.
-`python3 tests/secret-scanner-smoke.py` checks the runner's output boundary and
-failure handling. When Gitleaks is installed, it also runs disposable filesystem
-and Git-history fixtures. Set `GITLEAKS_BIN=/path/to/gitleaks` to select a test
-binary. Without it, the real scanner checks are reported as skipped. The runner
-was verified with Gitleaks 8.30.1. These tests do not establish model behavior.
-
-The six Matt imports were reviewed together at
-[`5beb35b`](https://github.com/mattpocock/skills/commit/5beb35b040e3de97e54fa9e386d7e42d15c295c2).
-They use `GLOSSARY.md` for new domain glossaries. The authority policy preserves
-existing projects' `CONTEXT.md` and `CONTEXT-MAP.md` conventions without creating
-duplicate glossaries or renaming project files. The pstack writing pair was reviewed
-at [`88d4751`](https://github.com/cursor/plugins/commit/88d47514b82e7c44f00f2b2a72ff6dd12158038c).
-
 `retro` is a manual retrospective on the current or named coding session. It
 returns proposed environment improvements without changing instructions or filing
 issues. Its `writing-for-agents` dependency covers instruction structure and skill
 discovery; `technical-writing` covers human documentation, and `unslop` reviews prose.
 
-The new `retro` and `writing-for-agents` imports are pinned snapshots with
-supporting files. `retro` also carries local invocation metadata. They have no
-subtree ancestry yet and use `skip_update`. Refresh them by reviewing and copying
-the complete upstream directory. Preserve local invocation metadata, then update
-the pinned ref in `subtrees.cfg`. Creating subtree ancestry would require separate
-Git commits; setup does not create those commits.
-
-The pilot verification output is packaged under
-[`tests/fixtures/verify-grimoire`](tests/fixtures/verify-grimoire/SKILL.md).
-`python3 tests/skill-pilot-smoke.py` copies it into a disposable project's local
-skill directory, drives the real setup script in an isolated home, and checks
-that evidence survives cleanup. Pi's discovery executable is a stub, so this
-does not prove that a live Pi runtime loads the installed instructions.
-
-The same command runs a SQLite migration pilot with separate old and new
-consumers. It demonstrates stale data from an unsynchronized old writer,
-compatible writes through a backfill and read cutover, a destructive contract
-step, and recovery from a backup. It does not establish production lock behavior,
-concurrent transaction safety, or live rollout readiness.
-
-[`tests/skill-scenarios.md`](tests/skill-scenarios.md) defines manual model-behavior
-checks for routing, settled requirements, glossary compatibility, security-fix
-authority, and the new workflows. The automated suite checks packaging and real
-local operations; it does not grade model instruction-following.
-
 The manual skills are `blast-radius`, `create-verification-skill`,
 `improve-codebase-architecture`, `retro`, `technical-writing`, and `unslop`.
-`python3 tests/skill-contract-smoke.py` checks their Claude, Codex, and OpenCode
-metadata alignment. To check installed clients' native behavior, run:
-
-```bash
-python3 tests/skill-invocation-native.py
-# Or select one installed client:
-python3 tests/skill-invocation-native.py --client opencode2
-```
-
-These opt-in checks use temporary homes and projects with a localhost provider
-that rejects inference. They check automatic omission, an automatic control skill,
-and explicit expansion of all six skill bodies. The Claude check also verifies
-that the standing `unslop` hook works, then removes the fixture hook before
-checking explicit commands. The OpenCode 2 fixture supplies the authority policy
-through project `AGENTS.md`; it does not establish global setup compatibility.
-The checks require installed clients and permission to bind localhost sockets.
-They do not use account credentials, call a model, or prove
-that a model follows the instructions. Verified versions were Codex 0.163.0,
-Claude Code 2.1.304, and OpenCode 2 `0.0.0-beta-19271`.
-
-Start with a clean working tree and choose the source group to update:
-
-```bash
-# Matt Pocock
-.devops/scripts/subtrees.sh --no-gc \
-  mattpocock-tdd mattpocock-diagnosing-bugs mattpocock-improve-codebase-architecture \
-  mattpocock-codebase-design mattpocock-domain-modeling mattpocock-grilling
-
-# pstack's tracked imports
-.devops/scripts/subtrees.sh --no-gc pstack-technical-writing pstack-unslop
-
-# ECC
-.devops/scripts/subtrees.sh --no-gc ecc-api-design ecc-deployment-patterns
-```
-
-`blast-radius` is frozen with `skip_update` because its local copy removes
-references to pstack skills that are not included here. Review upstream changes
-and reconcile those references before clearing the flag.
-
-Updates create local subtree commits. Review the imported changes and run
-`./tests/verify.sh` before pushing. `--no-gc` preserves unrelated unreachable Git objects.
-Recheck the upstream license notices when updating; these separately retained
-copies are not refreshed by the subtree script.
-
-## Agents, skills, and souls
-
-A skill is a set of instructions that the CLI adds to the current session when a task
-matches the skill's description. It shares the session's context and tools. Write one
-for a technique that should apply wherever it's relevant, such as `tdd` or
-`api-design`. A skill is still a prompt, so the model can skip or misapply a step.
-Tests and review catch that. The skill alone doesn't.
-
-An agent runs in its own context with its own prompt and tool list, and returns a
-summary when it finishes. Write one for a role: work that needs a fresh context,
-different tool permissions, or a handoff to another agent. `paranoid-reviewer` is an
-agent so that it can review without file-editing tools.
-
-A soul sets the voice and stance, following the
-[OpenClaw soul pattern](https://docs.openclaw.ai/concepts/soul). Agents set what gets
-done. Keeping them apart lets you swap an agent's role and keep its personality, or
-use one soul across several agents.
 
 ## Structure
 
-```bash
+```text
 agents-grimoire/
 ├── agents/        # Agent definitions
 ├── claude/        # Claude-only instructions imported by the generated wrapper
 ├── commands/      # Slash commands
-├── docs/          # Background research
+├── docs/          # Background research and maintainer notes
 ├── instructions/  # Cross-CLI rules: the engineering baseline and the authority policy
 ├── licenses/      # Notices for vendored skills and adapted rules
-├── mcp/           # Optional Serena and MemPalace config installers
+├── mcp/           # Optional Serena, codebase-memory, and MemPalace installers
 ├── open-code-review/  # Global Open Code Review rules
 ├── opencode/      # OpenCode config installer
+├── security/      # Optional Gitleaks installer
 ├── skills/        # Skills, one directory each with a SKILL.md
 ├── souls/         # Personalities installed as global instructions
 ├── tests/         # Setup and skill contract tests
 └── .devops/       # Subtree import catalog and update script
 ```
 
-[`docs/building-modular-agentic-software-development.md`](docs/building-modular-agentic-software-development.md)
-is the research report behind the role-based agent design.
-
 ## Testing
 
-Verify the installer and Strand Weaver's static and live Beads contracts with:
+Run the full automated suite with:
 
 ```bash
 ./tests/verify.sh
 ```
 
-Verification requires Python 3.11 or newer. To check Pi and Serena setup separately:
+Verification requires Python 3.11 or newer. Every check uses temporary home
+directories and local fixtures. None installs packages, downloads tools, or
+reads your history. `verify.sh` runs these, and each can also run on its own:
+
+| Command | Checks |
+| :--- | :--- |
+| `tests/setup-smoke.sh` | Installer behavior across all CLIs, preservation of personal files, prerequisite checks, and optional-tool flag routing |
+| `tests/strand-weaver-smoke.sh` | Strand Weaver's static contract, plus live Beads checks in a temporary git repository when `bd` is installed |
+| `python3 tests/claude-hook-smoke.py` | The Claude `unslop` hook merge |
+| `python3 tests/opencode-instructions-smoke.py` | The OpenCode `instructions` merge |
+| `python3 tests/pi-serena-smoke.py` | Pi setup and Serena registration |
+| `python3 tests/code-intelligence-smoke.py` | Installing both bundled code tools, client selection, archive verification, configuration preservation, and reruns |
+| `python3 tests/skill-contract-smoke.py` | Manual-skill metadata alignment across Claude, Codex, and OpenCode |
+| `python3 tests/skill-pilot-smoke.py` | The verification-skill and migration pilots described in [Maintaining](docs/maintaining.md#pilot-fixtures) |
+| `python3 tests/secret-scanner-smoke.py` | The Gitleaks runner's output boundary and failure handling |
+| `python3 tests/security-tools-smoke.py` | Gitleaks download failures, checksum and executable verification, platforms, upgrades, and repeat runs |
+| `python3 tests/mempalace-smoke.py` | MemPalace installation, configuration, capture, selection, and repeat imports |
+
+These opt-in checks need installed tools and are not part of `verify.sh`:
 
 ```bash
-python3 tests/pi-serena-smoke.py
-python3 tests/code-intelligence-smoke.py
+# Real Gitleaks scans of disposable filesystem and Git-history fixtures.
+# Without an installed gitleaks, these checks report as skipped.
+GITLEAKS_BIN=/path/to/gitleaks python3 tests/secret-scanner-smoke.py
+
+# Storage checks against an installed MemPalace 3.11.0, using synthetic
+# transcripts, temporary SQLite storage, and a local fake embedding endpoint.
+python3 tests/mempalace-native.py --bin-dir ~/.local/bin
+
+# Native manual-skill behavior in installed clients.
+python3 tests/skill-invocation-native.py
+python3 tests/skill-invocation-native.py --client opencode2
 ```
 
-The live ledger checks run in an isolated temporary git repository and are
-skipped when the optional `bd` CLI is not installed. Installer coverage uses a
-temporary home directory and never performs a package installation.
+The native skill checks use temporary homes and projects with a localhost provider
+that rejects inference. They check automatic omission, an automatic control skill,
+and explicit expansion of all six manual skill bodies. The Claude check also verifies
+that the standing `unslop` hook works, then removes the fixture hook before
+checking explicit commands. The OpenCode 2 fixture supplies the authority policy
+through project `AGENTS.md`; it does not establish global setup compatibility.
+They need permission to bind localhost sockets, use no account credentials, and
+call no model.
+
+None of these tests show that a model follows the instructions.
+[`tests/skill-scenarios.md`](tests/skill-scenarios.md) lists manual checks for that.

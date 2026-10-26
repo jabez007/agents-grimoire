@@ -309,6 +309,9 @@ test "$(grep -Fcx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER")"
 test "$(grep -Fcx "@$PROJECT_ROOT/instructions/baseline.md" "$CLAUDE_WRAPPER")" -eq 1
 grep -Fqx '# added by hand' "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER"
+# The added baseline still loads ahead of the soul.
+test "$(grep -nFx "@$PROJECT_ROOT/instructions/baseline.md" "$CLAUDE_WRAPPER" | cut -d: -f1)" -lt \
+  "$(grep -nFx "@$PROJECT_ROOT/souls/faolan.md" "$CLAUDE_WRAPPER" | cut -d: -f1)"
 
 # Disconnect removes the managed wrapper and the shared copy. It does not
 # treat an unrelated regular CLAUDE.md as project-owned configuration.
@@ -350,6 +353,37 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude disconnect >"$TEST_ROOT/claude-empty-disconnect.out" 2>&1
 test ! -e "$CLAUDE_WRAPPER"
 
+# Activating a soul never replaces instructions setup doesn't own. It keeps
+# hand-written files, prints what to add, and ends with a warning.
+printf '%s\n' '# Personal Claude instructions' >"$CLAUDE_WRAPPER"
+printf '%s\n' '# Personal shared instructions' >"$SHARED_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude faolan >"$TEST_ROOT/claude-activate-unmanaged.out" 2>&1
+test "$(cat "$CLAUDE_WRAPPER")" = '# Personal Claude instructions'
+test "$(cat "$SHARED_WRAPPER")" = '# Personal shared instructions'
+grep -Fq "preserving existing instructions: $CLAUDE_WRAPPER" "$TEST_ROOT/claude-activate-unmanaged.out"
+grep -Fq "Add this import to enable the personality: @$PROJECT_ROOT/souls/faolan.md" \
+  "$TEST_ROOT/claude-activate-unmanaged.out"
+grep -Fq "preserving existing instructions: $SHARED_WRAPPER" "$TEST_ROOT/claude-activate-unmanaged.out"
+grep -Eq '^Setup complete with warnings: .*2 personality links skipped' "$TEST_ROOT/claude-activate-unmanaged.out"
+if grep -Fq 'Setup complete!' "$TEST_ROOT/claude-activate-unmanaged.out"; then
+  echo "setup smoke test failed: preserved instructions reported unqualified success" >&2
+  exit 1
+fi
+rm "$CLAUDE_WRAPPER" "$SHARED_WRAPPER"
+
+# Claude setup checks for Python before it writes any configuration.
+ln -s /bin/false "$FAKE_BIN/python3"
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude faolan >"$TEST_ROOT/claude-no-python.out" 2>&1; then
+  echo "setup smoke test failed: Claude setup ran without a working python3" >&2
+  exit 1
+fi
+unlink "$FAKE_BIN/python3"
+grep -Fq 'Claude setup requires python3' "$TEST_ROOT/claude-no-python.out"
+test ! -e "$CLAUDE_WRAPPER"
+test ! -e "$SHARED_WRAPPER"
+
 # OpenCode needs its own global file even without a soul. Otherwise it falls
 # back to ~/.claude/CLAUDE.md and sees Claude-only imports. Setup owns only its
 # marker file and direct links to this repository's souls.
@@ -387,6 +421,12 @@ printf '%s\n' '# Personal OpenCode instructions' >"$OPENCODE_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/opencode-unmanaged.out" 2>&1
 grep -Fqx '# Personal OpenCode instructions' "$OPENCODE_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode faolan >"$TEST_ROOT/opencode-activate-unmanaged.out" 2>&1
+test ! -L "$OPENCODE_WRAPPER"
+test "$(cat "$OPENCODE_WRAPPER")" = '# Personal OpenCode instructions'
+grep -Fq "Append this file to enable the personality: $PROJECT_ROOT/souls/faolan.md" \
+  "$TEST_ROOT/opencode-activate-unmanaged.out"
 
 EMPTY_OPENCODE_TARGET="$TEST_ROOT/personal-empty-opencode.md"
 : >"$EMPTY_OPENCODE_TARGET"
@@ -442,6 +482,10 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 test "$(cat "$CODEX_WRAPPER")" = '# Personal Codex instructions'
 grep -Fq "Append this file to enable the authority policy: $PROJECT_ROOT/instructions/authority.md" \
   "$TEST_ROOT/codex-unmanaged.out"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex trace >"$TEST_ROOT/codex-activate-unmanaged.out" 2>&1
+test "$(cat "$CODEX_WRAPPER")" = '# Personal Codex instructions'
+grep -Fq "preserving existing instructions: $CODEX_WRAPPER" "$TEST_ROOT/codex-activate-unmanaged.out"
 
 : >"$CODEX_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
@@ -571,6 +615,12 @@ test "$*" = '--version' || exit 1
 echo "git version ${OCR_TEST_GIT_VERSION:-2.43.0}"
 SH
 chmod +x "$FAKE_BIN/git"
+cat >"$FAKE_BIN/node" <<'SH'
+#!/usr/bin/env bash
+test "$*" = '--version' || exit 1
+echo "${OCR_TEST_NODE_VERSION:-v22.20.0}"
+SH
+chmod +x "$FAKE_BIN/node"
 unlink "$FAKE_BIN/npm"
 ln -s /bin/false "$FAKE_BIN/npm"
 if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
@@ -641,6 +691,13 @@ if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" OCR_TEST_GIT_VERSION=2.40.9 
   exit 1
 fi
 grep -Fq 'requires Git >= 2.41' "$TEST_ROOT/ocr-old-git.out"
+test ! -e "$OCR_INSTALL_LOG"
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" OCR_TEST_NODE_VERSION=v12.22.0 \
+  "$PROJECT_ROOT/setup.sh" --install-open-code-review none >"$TEST_ROOT/ocr-old-node.out" 2>&1; then
+  echo "setup smoke test failed: OCR accepted unsupported Node.js" >&2
+  exit 1
+fi
+grep -Fq 'requires Node.js >= 14' "$TEST_ROOT/ocr-old-node.out"
 test ! -e "$OCR_INSTALL_LOG"
 
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" OCR_TEST_GIT_VERSION=2.41.0 \
@@ -787,6 +844,16 @@ if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" SECURITY_INSTALL_FAIL=1 \
 fi
 grep -Fq 'Failed to install Gitleaks' "$TEST_ROOT/security-failed.out"
 test ! -e "$FAKE_HOME/.local/bin/gitleaks"
+
+# Setup settles the personality before any optional install starts, so an
+# interactive prompt never waits behind a download.
+if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" SECURITY_INSTALL_FAIL=1 \
+  "$PROJECT_ROOT/setup.sh" --install-security-tools --only=opencode </dev/null >"$TEST_ROOT/security-soul-order.out" 2>&1; then
+  echo "setup smoke test failed: a failed security-tool install reported success" >&2
+  exit 1
+fi
+test "$(grep -nF 'leaving the current personality unchanged' "$TEST_ROOT/security-soul-order.out" | cut -d: -f1)" -lt \
+  "$(grep -nF 'Installing the optional Gitleaks scanner' "$TEST_ROOT/security-soul-order.out" | cut -d: -f1)"
 : >"$REVIEW_INSTALL_LOG"
 : >"$OCR_INSTALL_LOG"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \

@@ -92,7 +92,7 @@ esac
 # the first row -- and never from ~/.agents/AGENTS.md, verified with 'codex
 # debug prompt-input', which renders the model-visible prompt offline; a marker
 # in $CODEX_HOME/AGENTS.md appears, the same marker in ~/.agents/AGENTS.md does
-# not. Meanwhile section 2.1 installs Codex skills into ~/.agents/skills, so the
+# not. Meanwhile section 5.1 installs Codex skills into ~/.agents/skills, so the
 # directory is not one CLI's either. Anything that honours the convention picks
 # the file up, so it is not withheld on the strength of which CLIs were named.
 SOUL_CLIS=(codex gemini claude opencode pi all)
@@ -204,6 +204,30 @@ write_claude_wrapper() {
     printf '@%s\n' "$AUTHORITY_POLICY"
   } >"$wrapper_tmp"
   mv -v "$wrapper_tmp" "$target"
+}
+
+# Wrappers from older setup versions predate the baseline or the authority
+# policy. Add a missing import in place rather than rewriting, which keeps any
+# added lines. The baseline goes before the first import so it loads ahead of
+# the soul, and the authority policy goes last.
+upgrade_claude_wrapper() {
+  local target="$1"
+  local wrapper_tmp
+
+  if ! grep -Fqx "@$BASELINE_POLICY" "$target"; then
+    wrapper_tmp="$(mktemp "$(dirname "$target")/.CLAUDE.md.XXXXXX")"
+    BASELINE_IMPORT="@$BASELINE_POLICY" awk '
+      !added && /^@/ { print ENVIRON["BASELINE_IMPORT"]; added = 1 }
+      { print }
+      END { if (!added) print ENVIRON["BASELINE_IMPORT"] }
+    ' "$target" >"$wrapper_tmp"
+    mv "$wrapper_tmp" "$target"
+    echo "  Added the import for $BASELINE_POLICY to $target"
+  fi
+  if ! grep -Fqx "@$AUTHORITY_POLICY" "$target"; then
+    printf '@%s\n' "$AUTHORITY_POLICY" >>"$target"
+    echo "  Added the import for $AUTHORITY_POLICY to $target"
+  fi
 }
 
 write_opencode_wrapper() {
@@ -808,13 +832,19 @@ elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
   echo "Skipping: ${SKIP_CLIS[*]}"
 fi
 
-if [ "$WITH_SERENA" = true ] || [ "$INSTALL_SERENA" = true ]; then
-  if ! command -v python3 &>/dev/null; then
-    echo "Error: Serena setup requires Python 3.11 or newer." >&2
+# --- 1. Check Prerequisites ---
+# Every check runs before the personality prompt and before any install or
+# write, so a missing tool stops setup before it changes anything.
+if cli_enabled claude && command -v claude &>/dev/null; then
+  if ! command -v python3 &>/dev/null || ! python3 -c '' &>/dev/null; then
+    echo "Error: Claude setup requires python3 to merge the unslop hook into settings.json." >&2
     exit 1
   fi
-  if ! python3 -c 'import tomllib' &>/dev/null; then
-    echo "Error: --with-serena requires Python 3.11 or newer." >&2
+fi
+
+if [ "$WITH_SERENA" = true ] || [ "$INSTALL_SERENA" = true ]; then
+  if ! command -v python3 &>/dev/null || ! python3 -c 'import tomllib' &>/dev/null; then
+    echo "Error: Serena setup requires Python 3.11 or newer." >&2
     exit 1
   fi
   if [ "$INSTALL_SERENA" = true ]; then
@@ -878,7 +908,151 @@ if [ "$WITH_SERENA" = true ] || [ "$WITH_CODEBASE_MEMORY" = true ] || [ "$WITH_M
   fi
 fi
 
-# Install optional runtimes only after the MCP prerequisite checks above.
+if [ "$INSTALL_BEADS" = true ] && ! command -v npm &>/dev/null; then
+  echo "Error: --install-beads requires npm in PATH." >&2
+  exit 1
+fi
+
+verify_ocr_git() {
+  local git_version
+
+  git_version="$(git --version 2>/dev/null)" || return 1
+  [[ "$git_version" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] || return 1
+  (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 41) ))
+}
+
+verify_ocr_node() {
+  local node_version
+
+  node_version="$(node --version 2>/dev/null)" || return 1
+  [[ "$node_version" =~ ^v([0-9]+)\. ]] || return 1
+  (( BASH_REMATCH[1] >= 14 ))
+}
+
+if [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
+  if ! command -v npm &>/dev/null; then
+    echo "Error: Installing Open Code Review requires npm in PATH." >&2
+    exit 1
+  fi
+  if ! verify_ocr_node; then
+    echo "Error: Open Code Review requires Node.js >= 14 in PATH." >&2
+    exit 1
+  fi
+  if ! verify_ocr_git; then
+    echo "Error: Open Code Review requires Git >= 2.41 in PATH." >&2
+    exit 1
+  fi
+fi
+
+if [ "$INSTALL_REVIEW_TOOLS" = true ] && ! command -v uv &>/dev/null; then
+  echo "Error: --install-review-tools requires uv to install Semgrep, Ruff, and Bandit in isolated environments." >&2
+  echo "  Install uv from https://docs.astral.sh/uv/ and rerun setup." >&2
+  exit 1
+fi
+
+if [ "$INSTALL_SECURITY_TOOLS" = true ]; then
+  if ! command -v python3 &>/dev/null ||
+    ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
+    echo "Error: --install-security-tools requires Python 3.8 or newer." >&2
+    exit 1
+  fi
+fi
+
+# --- 2. Select Primary Personality ---
+AVAILABLE_SOULS=()
+for soul_file in "$SOULS_DIR"/*.md; do
+  if [ -f "$soul_file" ]; then
+    AVAILABLE_SOULS+=("$(basename "$soul_file" .md)")
+  fi
+done
+SOUL_ACTION="none"
+SELECTED_SOUL=""
+SOUL_REQUESTED_DISCONNECT=false
+SKIPPED_SOUL_LINKS=0
+
+if [ ${#AVAILABLE_SOULS[@]} -eq 0 ]; then
+  echo "No agent personalities found in $SOULS_DIR."
+fi
+
+if has_project_soul_links; then
+  CAN_DISCONNECT=true
+else
+  CAN_DISCONNECT=false
+fi
+
+if [ $# -gt 0 ]; then
+  case "$1" in
+    none | --no-soul)
+      echo "No personality will be selected."
+      ;;
+    disconnect | --disconnect-soul)
+      SOUL_REQUESTED_DISCONNECT=true
+      if [ "$CAN_DISCONNECT" = true ]; then
+        SOUL_ACTION="disconnect"
+      else
+        echo "No project soul links are currently connected."
+      fi
+      ;;
+    *)
+      for soul in "${AVAILABLE_SOULS[@]}"; do
+        if [ "$1" = "$soul" ]; then
+          SELECTED_SOUL="$soul"
+          SOUL_ACTION="activate"
+          echo "Using provided personality: $SELECTED_SOUL"
+          break
+        fi
+      done
+
+      if [ "$SOUL_ACTION" = "none" ]; then
+        echo "Unknown personality or action: $1" >&2
+        exit 1
+      fi
+      ;;
+  esac
+elif [ ! -t 0 ]; then
+  # No personality argument and nobody to ask. Leaving the existing
+  # configuration alone is the same outcome as an explicit 'none', and is the
+  # only safe default: this runs before any linking, so guessing a personality
+  # here would rewrite every global instructions file unattended.
+  echo "No personality given and no interactive terminal; leaving the current personality unchanged."
+  echo "  Pass a name to choose one unattended (e.g. 'setup.sh faolan'), or 'none' to silence this."
+else
+  echo "Please select a primary personality:"
+  for i in "${!AVAILABLE_SOULS[@]}"; do
+    echo "  $((i + 1))) ${AVAILABLE_SOULS[i]}"
+  done
+
+  NO_SOUL_CHOICE=$((${#AVAILABLE_SOULS[@]} + 1))
+  echo "  $NO_SOUL_CHOICE) No soul (leave existing configuration unchanged)"
+
+  LAST_CHOICE=$NO_SOUL_CHOICE
+  if [ "$CAN_DISCONNECT" = true ]; then
+    DISCONNECT_CHOICE=$((NO_SOUL_CHOICE + 1))
+    LAST_CHOICE=$DISCONNECT_CHOICE
+    echo "  $DISCONNECT_CHOICE) Disconnect project soul links"
+  fi
+
+  # A terminal can still yield no answer (Ctrl-D), so the read is guarded too.
+  choice=""
+  prompt_for choice "Enter choice (1-$LAST_CHOICE): " || printf '\n'
+
+  if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#AVAILABLE_SOULS[@]}" ]; then
+    SELECTED_SOUL="${AVAILABLE_SOULS[$((choice - 1))]}"
+    SOUL_ACTION="activate"
+  elif [ "$choice" = "$NO_SOUL_CHOICE" ]; then
+    echo "No personality selected."
+  elif [ "$CAN_DISCONNECT" = true ] && [ "$choice" = "$DISCONNECT_CHOICE" ]; then
+    SOUL_ACTION="disconnect"
+  else
+    echo "Invalid choice. No personality selected."
+  fi
+fi
+
+# --- 3. Install Optional Tools ---
+# Each install runs only when its flag requests it. The detection that follows
+# an install runs on every setup.
+
+# 3.1 Code intelligence runtimes
 if [ "$INSTALL_SERENA" = true ]; then
   SERENA_BIN_DIR="$HOME/.local/bin"
   python3 "$PROJECT_ROOT/mcp/install-serena.py" --install "$(command -v uv)" --bin-dir "$SERENA_BIN_DIR"
@@ -898,7 +1072,7 @@ if [ "$INSTALL_CODEBASE_MEMORY" = true ]; then
   esac
 fi
 
-# --- 1. Check Optional Integration (Beads/bd) ---
+# 3.2 Optional integration (Beads/bd)
 #
 # Strand Weaver is one optional skill in the catalog. Setup must not perform a
 # global network install merely because that skill is present. Users who want
@@ -917,11 +1091,6 @@ verify_beads_cli() {
 }
 
 if [ "$INSTALL_BEADS" = true ]; then
-  if ! command -v npm &>/dev/null; then
-    echo "Error: --install-beads requires npm in PATH." >&2
-    exit 1
-  fi
-
   echo "Installing or updating the optional Beads CLI (explicitly requested)..."
   if ! npm install -g @beads/bd; then
     echo "Error: Failed to install Beads. See https://github.com/gastownhall/beads" >&2
@@ -955,7 +1124,7 @@ else
   echo "  To enable Strand Weaver, rerun with --install-beads or install Beads separately."
 fi
 
-# --- 1.1 Optional reviewer tools ---
+# 3.3 Optional reviewer tools
 #
 # These versions make an explicit setup run repeatable. ESLint remains local to
 # each JavaScript project, and golangci-lint keeps its upstream binary install
@@ -972,33 +1141,7 @@ verify_python_review_tools() {
     bandit --version &>/dev/null
 }
 
-verify_ocr_git() {
-  local git_version
-
-  git_version="$(git --version 2>/dev/null)" || return 1
-  [[ "$git_version" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] || return 1
-  (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 41) ))
-}
-
-# Check OCR prerequisites before installing any part of the reviewer toolset.
-if [ "$INSTALL_OPEN_CODE_REVIEW" = true ]; then
-  if ! command -v npm &>/dev/null; then
-    echo "Error: Installing Open Code Review requires npm in PATH." >&2
-    exit 1
-  fi
-  if ! verify_ocr_git; then
-    echo "Error: Open Code Review requires Git >= 2.41 in PATH." >&2
-    exit 1
-  fi
-fi
-
 if [ "$INSTALL_REVIEW_TOOLS" = true ]; then
-  if ! command -v uv &>/dev/null; then
-    echo "Error: --install-review-tools requires uv to install Semgrep, Ruff, and Bandit in isolated environments." >&2
-    echo "  Install uv from https://docs.astral.sh/uv/ and rerun setup." >&2
-    exit 1
-  fi
-
   REVIEW_TOOL_BIN_DIR="$HOME/.local/bin"
   REVIEW_TOOL_BIN_WAS_ON_PATH=false
   case ":$PATH:" in
@@ -1052,7 +1195,7 @@ if [ "$INSTALL_REVIEW_TOOLS" = true ]; then
   fi
 fi
 
-# --- 1.2 Optional Open Code Review delegation ---
+# 3.4 Optional Open Code Review delegation
 OPEN_CODE_REVIEW_VERSION="1.12.9"
 
 verify_ocr_cli() {
@@ -1122,13 +1265,8 @@ else
   echo "  Install with --install-review-tools, or use --install-open-code-review for OCR alone."
 fi
 
-# --- 1.2 Optional security tools ---
+# 3.5 Optional security tools
 if [ "$INSTALL_SECURITY_TOOLS" = true ]; then
-  if ! command -v python3 &>/dev/null ||
-    ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
-    echo "Error: --install-security-tools requires Python 3.8 or newer." >&2
-    exit 1
-  fi
   SECURITY_TOOL_BIN_DIR="$HOME/.local/bin"
   SECURITY_TOOL_BIN_WAS_ON_PATH=false
   case ":$PATH:" in
@@ -1150,7 +1288,7 @@ elif ! command -v gitleaks &>/dev/null; then
   echo "  Install with --install-security-tools, or provide your project's existing scanner."
 fi
 
-# --- 1.3 Optional MemPalace runtime ---
+# 3.6 Optional MemPalace runtime
 if [ "$INSTALL_MEMPALACE" = true ]; then
   MEMPALACE_BIN_DIR="$HOME/.local/bin"
   MEMPALACE_CLI="$MEMPALACE_BIN_DIR/mempalace"
@@ -1179,102 +1317,19 @@ if [ "$INSTALL_MEMPALACE" = true ]; then
   hash -r
 fi
 
-# --- 2. Select Primary Personality ---
-AVAILABLE_SOULS=()
-for soul_file in "$SOULS_DIR"/*.md; do
-  if [ -f "$soul_file" ]; then
-    AVAILABLE_SOULS+=("$(basename "$soul_file" .md)")
-  fi
-done
-SOUL_ACTION="none"
-SELECTED_SOUL=""
-SOUL_REQUESTED_DISCONNECT=false
-
-if [ ${#AVAILABLE_SOULS[@]} -eq 0 ]; then
-  echo "No agent personalities found in $SOULS_DIR."
-fi
-
-if has_project_soul_links; then
-  CAN_DISCONNECT=true
-else
-  CAN_DISCONNECT=false
-fi
-
-if [ $# -gt 0 ]; then
-  case "$1" in
-    none | --no-soul)
-      echo "No personality will be selected."
-      ;;
-    disconnect | --disconnect-soul)
-      SOUL_REQUESTED_DISCONNECT=true
-      if [ "$CAN_DISCONNECT" = true ]; then
-        SOUL_ACTION="disconnect"
-      else
-        echo "No project soul links are currently connected."
-      fi
-      ;;
-    *)
-      for soul in "${AVAILABLE_SOULS[@]}"; do
-        if [ "$1" = "$soul" ]; then
-          SELECTED_SOUL="$soul"
-          SOUL_ACTION="activate"
-          echo "Using provided personality: $SELECTED_SOUL"
-          break
-        fi
-      done
-
-      if [ "$SOUL_ACTION" = "none" ]; then
-        echo "Unknown personality or action: $1" >&2
-        exit 1
-      fi
-      ;;
-  esac
-elif [ ! -t 0 ]; then
-  # No personality argument and nobody to ask. Leaving the existing
-  # configuration alone is the same outcome as an explicit 'none', and is the
-  # only safe default: this runs before any linking, so guessing a personality
-  # here would rewrite five global config files unattended.
-  echo "No personality given and no interactive terminal; leaving the current personality unchanged."
-  echo "  Pass a name to choose one unattended (e.g. 'setup.sh faolan'), or 'none' to silence this."
-else
-  echo "Please select a primary personality:"
-  for i in "${!AVAILABLE_SOULS[@]}"; do
-    echo "  $((i + 1))) ${AVAILABLE_SOULS[i]}"
-  done
-
-  NO_SOUL_CHOICE=$((${#AVAILABLE_SOULS[@]} + 1))
-  echo "  $NO_SOUL_CHOICE) No soul (leave existing configuration unchanged)"
-
-  LAST_CHOICE=$NO_SOUL_CHOICE
-  if [ "$CAN_DISCONNECT" = true ]; then
-    DISCONNECT_CHOICE=$((NO_SOUL_CHOICE + 1))
-    LAST_CHOICE=$DISCONNECT_CHOICE
-    echo "  $DISCONNECT_CHOICE) Disconnect project soul links"
-  fi
-
-  # A terminal can still yield no answer (Ctrl-D), so the read is guarded too.
-  choice=""
-  prompt_for choice "Enter choice (1-$LAST_CHOICE): " || printf '\n'
-
-  if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#AVAILABLE_SOULS[@]}" ]; then
-    SELECTED_SOUL="${AVAILABLE_SOULS[$((choice - 1))]}"
-    SOUL_ACTION="activate"
-  elif [ "$choice" = "$NO_SOUL_CHOICE" ]; then
-    echo "No personality selected."
-  elif [ "$CAN_DISCONNECT" = true ] && [ "$choice" = "$DISCONNECT_CHOICE" ]; then
-    SOUL_ACTION="disconnect"
-  else
-    echo "Invalid choice. No personality selected."
-  fi
-fi
-
+# --- 4. Apply Personality ---
 # Install the selected soul into one row of the SOUL_* tables, honouring
 # --only/--skip. Takes the row index. Claude gets an import wrapper so its
 # turn-level skill policy stays separate from the shared soul source.
 #
-# The config directory is created only when the link is actually written, so a
-# narrowed run no longer materialises ~/.config/opencode and friends for CLIs
-# the user does not have.
+# Rows are gated on selection, not on whether the CLI is installed, so an
+# unnarrowed run writes every row. Only --only/--skip keep a run from creating
+# ~/.config/opencode and friends for CLIs the user does not have.
+#
+# Setup replaces only what it owns: its own wrapper, a link to one of this
+# repository's souls, or a missing or empty file. Any other file holds the
+# user's instructions, so it is preserved and reported, the same as a 'none'
+# run does.
 link_soul_for() {
   local index="$1"
   local cli="${SOUL_CLIS[index]}"
@@ -1283,6 +1338,18 @@ link_soul_for() {
 
   if ! soul_row_enabled "$cli"; then
     echo "  Skipping $label personality link (not selected)."
+    return 0
+  fi
+
+  if ! is_project_soul_config "$index" && ! is_adoptable_instructions_path "$target"; then
+    echo "Warning: $label personality not linked; preserving existing instructions: $target" >&2
+    if [ "$cli" = claude ]; then
+      echo "  Add this import to enable the personality: @$SOUL_SRC" >&2
+    else
+      echo "  Append this file to enable the personality: $SOUL_SRC" >&2
+    fi
+    echo "  Or move that path aside and rerun setup to install the managed file." >&2
+    SKIPPED_SOUL_LINKS=$((SKIPPED_SOUL_LINKS + 1))
     return 0
   fi
 
@@ -1313,7 +1380,11 @@ if [ "$SOUL_ACTION" = "activate" ]; then
     link_soul_for "$soul_index"
   done
 
-  echo "  Successfully linked $SOUL_SRC as the global primary personality."
+  if [ "$SKIPPED_SOUL_LINKS" -gt 0 ]; then
+    echo "  Linked $SOUL_SRC where setup manages the instructions file."
+  else
+    echo "  Successfully linked $SOUL_SRC as the global primary personality."
+  fi
 elif [ "$SOUL_ACTION" = "disconnect" ]; then
   echo "Disconnecting project soul links..."
   disconnect_project_souls
@@ -1330,13 +1401,13 @@ elif [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
   fi
 fi
 
-# --- 2. Link Skills ---
+# --- 5. Configure CLIs ---
 # TODO: Support project-local .agents/skills discovery for better cross-agent
 # compatibility without explicit per-CLI linking.
 LINKED_ANY=false
 SKIPPED_SKILLS=0
 
-# 2.1 Codex CLI
+# 5.1 Codex CLI
 if cli_enabled codex && command -v codex &>/dev/null; then
   echo "Configuring Codex CLI..."
 
@@ -1387,7 +1458,7 @@ EOF
   fi
 fi
 
-# 2.2 Gemini CLI (Skills & Agents)
+# 5.2 Gemini CLI (Skills & Agents)
 if cli_enabled gemini && command -v gemini &>/dev/null; then
   echo "Configuring Gemini CLI..."
   refresh_gemini_wrapper
@@ -1482,18 +1553,14 @@ if cli_enabled gemini && command -v gemini &>/dev/null; then
   fi
 fi
 
-# 2.3 Claude Code (Anthropic)
+# 5.3 Claude Code (Anthropic)
 if cli_enabled claude && command -v claude &>/dev/null; then
   echo "Configuring Claude Code..."
 
-  if ! command -v python3 &>/dev/null; then
-    echo "Error: Claude setup requires python3 to merge the unslop hook into settings.json." >&2
-    exit 1
-  fi
   python3 "$PROJECT_ROOT/claude/install-unslop-hook.py" \
     "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md"
 
-  # 2.3.1 Link Skills to ~/.claude/skills
+  # 5.3.1 Link Skills to ~/.claude/skills
   if [ -d "$SKILLS_DIR" ]; then
     echo "  Linking skills to ~/.claude/skills..."
     link_skills_into "$HOME/.claude/skills"
@@ -1507,15 +1574,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
     CLAUDE_WRAPPER_PATH="$HOME/.claude/CLAUDE.md"
     if is_project_claude_wrapper; then
-      # Wrappers from older setup versions predate the baseline or the
-      # authority policy. Append a missing import rather than rewriting, which
-      # keeps any added lines.
-      for policy in "$BASELINE_POLICY" "$AUTHORITY_POLICY"; do
-        if ! grep -Fqx "@$policy" "$CLAUDE_WRAPPER_PATH"; then
-          printf '@%s\n' "$policy" >>"$CLAUDE_WRAPPER_PATH"
-          echo "  Added the import for $policy to $CLAUDE_WRAPPER_PATH"
-        fi
-      done
+      upgrade_claude_wrapper "$CLAUDE_WRAPPER_PATH"
     elif is_project_soul_link "$CLAUDE_WRAPPER_PATH"; then
       EXISTING_CLAUDE_SOUL="$(readlink "$CLAUDE_WRAPPER_PATH")"
       write_claude_wrapper "$CLAUDE_WRAPPER_PATH" "$EXISTING_CLAUDE_SOUL"
@@ -1529,7 +1588,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     fi
   fi
 
-  # 2.3.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
+  # 5.3.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: ~/.claude/agents..."
     mkdir -p "$HOME/.claude/agents"
@@ -1560,7 +1619,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     done
   fi
 
-  # 2.3.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
+  # 5.3.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
   if [ -d "$COMMANDS_DIR" ]; then
     echo "  Installing commands to: ~/.claude/commands..."
     mkdir -p "$HOME/.claude/commands"
@@ -1588,7 +1647,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         # '|| true' because grep exits 1 when a command contains no injection at
         # all. Under 'pipefail' that becomes the pipeline's status, and this is a
         # plain assignment, so 'set -e' would abort the run here -- half way
-        # through section 2, with skills and agents already installed and
+        # through section 5, with skills and agents already installed and
         # Antigravity, Codex and OpenCode never reached.
         #
         # Whitespace is trimmed because permission matching uses the normalized
@@ -1623,7 +1682,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   fi
 fi
 
-# 2.4 Antigravity CLI (agy)
+# 5.4 Antigravity CLI (agy)
 if cli_enabled antigravity && command -v agy &>/dev/null; then
   echo "Configuring Antigravity CLI (agy)..."
   refresh_gemini_wrapper
@@ -1695,7 +1754,7 @@ EOF
   fi
 fi
 
-# 2.5 OpenCode
+# 5.5 OpenCode
 if cli_enabled opencode && command -v opencode &>/dev/null; then
   echo "Configuring OpenCode..."
   OPENCODE_HOME="$HOME/.config/opencode"
@@ -1784,7 +1843,7 @@ EOF
   fi
 fi
 
-# 2.6 Pi coding agent
+# 5.6 Pi coding agent
 if cli_enabled pi && command -v pi &>/dev/null; then
   echo "Configuring Pi..."
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
@@ -1841,7 +1900,7 @@ if [ "$WITH_MEMPALACE" = true ]; then
   echo "MemPalace setup complete. Restart the selected clients to load MCP and auto-save hooks."
 fi
 
-# --- 3. Prune Stale Links ---
+# --- 6. Prune Stale Links ---
 # Runs after linking, so anything still pointing into this repository without a
 # matching source is genuinely stale rather than not-yet-created.
 #
@@ -1916,8 +1975,12 @@ if [ "$LINKED_ANY" = false ]; then
   exit 1
 fi
 
-if [ "$SKIPPED_SKILLS" -gt 0 ]; then
-  echo "Setup complete with warnings: $SKIPPED_SKILLS skill links skipped because existing paths were preserved." >&2
+SETUP_WARNINGS=()
+[ "$SKIPPED_SKILLS" -eq 0 ] || SETUP_WARNINGS+=("$SKIPPED_SKILLS skill links skipped")
+[ "$SKIPPED_SOUL_LINKS" -eq 0 ] || SETUP_WARNINGS+=("$SKIPPED_SOUL_LINKS personality links skipped")
+if [ "${#SETUP_WARNINGS[@]}" -gt 0 ]; then
+  SETUP_WARNING_SUMMARY="$(printf '%s, ' "${SETUP_WARNINGS[@]}")"
+  echo "Setup complete with warnings: ${SETUP_WARNING_SUMMARY%, } because existing paths were preserved." >&2
 else
   echo "Setup complete!"
 fi

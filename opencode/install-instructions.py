@@ -9,6 +9,15 @@ import sys
 import tempfile
 
 
+def ordered_instructions(instructions, wanted):
+    """Return instructions with the wanted files together, in order, where the first one was."""
+    others = [entry for entry in instructions if entry not in wanted]
+    positions = [index for index, entry in enumerate(instructions) if entry in wanted]
+    # Entries before the first wanted one are all user entries, so its index is the split point.
+    start = positions[0] if positions else len(others)
+    return others[:start] + wanted + others[start:]
+
+
 def install(config_path, instruction_paths):
     # Update a linked config file's target, preserving the user's symlink.
     config_path = config_path.resolve()
@@ -26,10 +35,11 @@ def install(config_path, instruction_paths):
     if not isinstance(instructions, list):
         raise ValueError("instructions must be an array")
     missing = [instruction for instruction in wanted if instruction not in instructions]
-    if not missing:
+    ordered = ordered_instructions(instructions, wanted)
+    if ordered == instructions:
         print(f"  Instruction files already configured: {config_path}")
         return
-    instructions.extend(missing)
+    config["instructions"] = ordered
     rendered = (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode()
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,8 +62,9 @@ def install(config_path, instruction_paths):
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
-    for instruction in missing:
-        print(f"  Added {instruction} to OpenCode instructions: {config_path}")
+    changes = [f"Added {instruction} to OpenCode instructions" for instruction in missing]
+    for change in changes or ["Reordered setup's OpenCode instructions"]:
+        print(f"  {change}: {config_path}")
 
 
 if __name__ == "__main__":

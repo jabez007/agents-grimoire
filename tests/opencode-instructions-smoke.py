@@ -77,7 +77,30 @@ class OpenCodeInstructionsTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         config = json.loads(self.config.read_text())
-        self.assertEqual(config["instructions"], [str(self.policy), str(baseline)])
+        self.assertEqual(config["instructions"], [str(baseline), str(self.policy)])
+        self.assertIn(f"Added {baseline}", result.stdout)
+
+    def test_reorder_setup_files_and_keep_user_entries(self):
+        baseline = self.root / "baseline.md"
+        baseline.write_text("Baseline rules\n")
+        self.config.write_text(
+            json.dumps({"instructions": ["CONTRIBUTING.md", str(self.policy), "notes.md", str(baseline)]})
+        )
+        command = [sys.executable, str(INSTALLER), str(self.config), str(baseline), str(self.policy)]
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Reordered", result.stdout)
+        config = json.loads(self.config.read_text())
+        self.assertEqual(
+            config["instructions"],
+            ["CONTRIBUTING.md", str(baseline), str(self.policy), "notes.md"],
+        )
+
+        installed = self.config.read_bytes()
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("already configured", result.stdout)
+        self.assertEqual(self.config.read_bytes(), installed)
 
     def test_empty_config_is_treated_as_empty(self):
         for original in (b"", b"\n  \n"):

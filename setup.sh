@@ -274,8 +274,7 @@ refresh_copy_wrapper() {
     write_copy_wrapper "$wrapper_path" "$marker" "$existing_soul"
   elif is_project_soul_link "$wrapper_path"; then
     write_copy_wrapper "$wrapper_path" "$marker" "$(readlink "$wrapper_path")"
-  elif { [ ! -e "$wrapper_path" ] && [ ! -L "$wrapper_path" ]; } ||
-    { [ -f "$wrapper_path" ] && [ ! -L "$wrapper_path" ] && [ ! -s "$wrapper_path" ]; }; then
+  elif is_adoptable_instructions_path "$wrapper_path"; then
     write_copy_wrapper "$wrapper_path" "$marker"
   else
     echo "  Preserving existing $label instructions: $wrapper_path"
@@ -398,6 +397,45 @@ link_skill() {
 
   ln -sfnv "$source" "$target"
   LINKED_ANY=true
+}
+
+# Link every skill directory into one destination directory.
+link_skills_into() {
+  local dest_dir="$1" skill
+
+  mkdir -p "$dest_dir"
+  for skill in "$SKILLS_DIR"/*; do
+    if [ -d "$skill" ]; then
+      link_skill "$skill" "$dest_dir/$(basename "$skill")"
+    fi
+  done
+}
+
+# Succeed when setup may claim an instructions path: nothing is there, or an
+# empty regular file with no instructions to preserve. A symlink never
+# qualifies, even to an empty file, because another tool may own its target.
+is_adoptable_instructions_path() {
+  local path="$1"
+
+  [ ! -L "$path" ] || return 1
+  [ ! -e "$path" ] || { [ -f "$path" ] && [ ! -s "$path" ]; }
+}
+
+# Print the prompt block of a Gemini-format TOML command without its triple
+# quotes.
+extract_command_prompt() {
+  awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$1" |
+    sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//'
+}
+
+# Convert Gemini command placeholders for Claude Code and OpenCode:
+# {{args}} -> $ARGUMENTS
+# !{cmd}   -> !`cmd` (both wrap injected shell in backticks; a bare !cmd is
+#                     read as literal prompt text and never runs)
+convert_command_placeholders() {
+  # The single-quoted $ARGUMENTS and backticks are literal output.
+  # shellcheck disable=SC2016
+  sed -e 's/{{args}}/$ARGUMENTS/g' -e 's/!{\([^}]*\)}/!`\1`/g'
 }
 
 extract_frontmatter_value() {
@@ -1311,12 +1349,7 @@ if cli_enabled codex && command -v codex &>/dev/null; then
   # Link skills to the shared user scope that Codex discovers.
   if [ -d "$SKILLS_DIR" ]; then
     echo "  Linking skills to ~/.agents/skills..."
-    mkdir -p "$HOME/.agents/skills"
-    for skill in "$SKILLS_DIR"/*; do
-      if [ -d "$skill" ]; then
-        link_skill "$skill" "$HOME/.agents/skills/$(basename "$skill")"
-      fi
-    done
+    link_skills_into "$HOME/.agents/skills"
   fi
 
   # Install Agents for Codex (Expects ~/.codex/agents/{name}.toml)
@@ -1463,12 +1496,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   # 2.3.1 Link Skills to ~/.claude/skills
   if [ -d "$SKILLS_DIR" ]; then
     echo "  Linking skills to ~/.claude/skills..."
-    mkdir -p "$HOME/.claude/skills"
-    for skill in "$SKILLS_DIR"/*; do
-      if [ -d "$skill" ]; then
-        link_skill "$skill" "$HOME/.claude/skills/$(basename "$skill")"
-      fi
-    done
+    link_skills_into "$HOME/.claude/skills"
   fi
 
   # A soul is optional, but the turn-level skill policy is not. An empty regular
@@ -1491,8 +1519,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     elif is_project_soul_link "$CLAUDE_WRAPPER_PATH"; then
       EXISTING_CLAUDE_SOUL="$(readlink "$CLAUDE_WRAPPER_PATH")"
       write_claude_wrapper "$CLAUDE_WRAPPER_PATH" "$EXISTING_CLAUDE_SOUL"
-    elif { [ ! -e "$CLAUDE_WRAPPER_PATH" ] && [ ! -L "$CLAUDE_WRAPPER_PATH" ]; } ||
-      { [ -f "$CLAUDE_WRAPPER_PATH" ] && [ ! -L "$CLAUDE_WRAPPER_PATH" ] && [ ! -s "$CLAUDE_WRAPPER_PATH" ]; }; then
+    elif is_adoptable_instructions_path "$CLAUDE_WRAPPER_PATH"; then
       write_claude_wrapper "$CLAUDE_WRAPPER_PATH"
     else
       echo "  Preserving existing Claude instructions: $CLAUDE_WRAPPER_PATH"
@@ -1546,8 +1573,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         cmd_desc=${cmd_desc:-Custom command}
         escaped_cmd_desc=$(printf '%s' "$cmd_desc" | escape_yaml_double_quoted)
 
-        # Extract prompt content
-        cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
+        cmd_prompt=$(extract_command_prompt "$cmd_file")
 
         # Pre-approve only the exact dynamic-context commands declared in the
         # prompt. A trailing wildcard would also authorize arbitrary variants
@@ -1576,12 +1602,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
             sed -e 's/^/Bash(/' -e 's/$/)/'
         )
 
-        # Convert placeholders
-        # {{args}} -> $ARGUMENTS
-        # !{cmd} -> !`cmd` (Claude wraps injected shell in backticks; a bare
-        #                   !cmd is read as literal prompt text and never runs)
-        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g')
-        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/!{\([^}]*\)}/!`\1`/g')
+        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | convert_command_placeholders)
 
         {
           echo "---"
@@ -1624,11 +1645,7 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
   if [ -d "$SKILLS_DIR" ]; then
     for target in "${SKILL_TARGETS[@]}"; do
       echo "  Linking skills to: $target"
-      for skill in "$SKILLS_DIR"/*; do
-        if [ -d "$skill" ]; then
-          link_skill "$skill" "$target/$(basename "$skill")"
-        fi
-      done
+      link_skills_into "$target"
     done
   fi
 
@@ -1691,8 +1708,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
     OPENCODE_WRAPPER_PATH="$OPENCODE_HOME/AGENTS.md"
     if is_project_opencode_wrapper || is_project_soul_link "$OPENCODE_WRAPPER_PATH"; then
       :
-    elif { [ ! -e "$OPENCODE_WRAPPER_PATH" ] && [ ! -L "$OPENCODE_WRAPPER_PATH" ]; } ||
-      { [ -f "$OPENCODE_WRAPPER_PATH" ] && [ ! -L "$OPENCODE_WRAPPER_PATH" ] && [ ! -s "$OPENCODE_WRAPPER_PATH" ]; }; then
+    elif is_adoptable_instructions_path "$OPENCODE_WRAPPER_PATH"; then
       write_opencode_wrapper "$OPENCODE_WRAPPER_PATH"
     else
       echo "  Preserving existing OpenCode instructions: $OPENCODE_WRAPPER_PATH"
@@ -1712,12 +1728,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
   # Link Skills to OpenCode's native global discovery path.
   if [ -d "$SKILLS_DIR" ]; then
     echo "  Linking skills to: $OPENCODE_HOME/skills..."
-    mkdir -p "$OPENCODE_HOME/skills"
-    for skill in "$SKILLS_DIR"/*; do
-      if [ -d "$skill" ]; then
-        link_skill "$skill" "$OPENCODE_HOME/skills/$(basename "$skill")"
-      fi
-    done
+    link_skills_into "$OPENCODE_HOME/skills"
   fi
 
   # Install Agents as OpenCode subagents.
@@ -1759,9 +1770,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         cmd_desc=$(extract_toml_string "$cmd_file" "description")
         cmd_desc=${cmd_desc:-Custom command}
         escaped_cmd_desc=$(printf '%s' "$cmd_desc" | escape_yaml_double_quoted)
-        cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
-        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g')
-        cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/!{\([^}]*\)}/!`\1`/g')
+        cmd_prompt=$(extract_command_prompt "$cmd_file" | convert_command_placeholders)
 
         cat >"$OPENCODE_HOME/commands/$cmd_basename.md" <<EOF
 ---
@@ -1782,12 +1791,8 @@ if cli_enabled pi && command -v pi &>/dev/null; then
     refresh_copy_wrapper Pi "$PI_AGENT_HOME/AGENTS.md" "$PI_WRAPPER_MARKER"
   fi
 
-  mkdir -p "$PI_AGENT_HOME/skills" "$PI_AGENT_HOME/prompts"
-  for skill in "$SKILLS_DIR"/*; do
-    if [ -d "$skill" ]; then
-      link_skill "$skill" "$PI_AGENT_HOME/skills/$(basename "$skill")"
-    fi
-  done
+  mkdir -p "$PI_AGENT_HOME/prompts"
+  link_skills_into "$PI_AGENT_HOME/skills"
 
   # Pi templates do not execute Gemini's !{command} substitutions. Ask the
   # model to run those commands instead, and keep Pi's argument placeholder.
@@ -1796,8 +1801,7 @@ if cli_enabled pi && command -v pi &>/dev/null; then
     cmd_basename=$(basename "$cmd_file" .toml)
     cmd_desc=$(extract_toml_string "$cmd_file" description)
     escaped_cmd_desc=$(printf '%s' "${cmd_desc:-Custom command}" | escape_yaml_double_quoted)
-    cmd_prompt=$(awk '/^prompt[[:space:]]*=[[:space:]]*"""/,/^"""/' "$cmd_file" | sed '1s/^prompt[[:space:]]*=[[:space:]]*"""//; $s/"""$//')
-    cmd_prompt=$(printf '%s\n' "$cmd_prompt" | sed 's/{{args}}/$ARGUMENTS/g; s/!{\([^}]*\)}/Run `\1` and read its output./g')
+    cmd_prompt=$(extract_command_prompt "$cmd_file" | sed 's/{{args}}/$ARGUMENTS/g; s/!{\([^}]*\)}/Run `\1` and read its output./g')
     {
       printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" '---'
       printf '%s\n' "$cmd_prompt"

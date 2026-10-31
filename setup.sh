@@ -18,6 +18,7 @@
 #   setup.sh --install-serena --with-serena none # install and register Serena alone
 #   setup.sh --install-codebase-memory --with-codebase-memory none # codebase-memory alone
 #   setup.sh --install-mempalace --with-mempalace none # install and enable MemPalace
+#   setup.sh --install-tokeneconomizer --with-tokeneconomizer none # install and enable TokenEconomizer
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
 # --only and --skip accept comma-separated lists and cannot be combined.
@@ -33,6 +34,8 @@
 # --with-codebase-memory registers an installed codebase-memory stdio command.
 # --install-mempalace installs a pinned isolated uv tool.
 # --with-mempalace registers it and enables supported hooks and transcript import.
+# --install-tokeneconomizer builds a pinned self-contained plugin bundle.
+# --with-tokeneconomizer registers it for selected Claude Code and Codex clients.
 #
 # Without a terminal (CI, redirected stdin) the script never prompts and the
 # personality is left unchanged. Pass the personality positionally to configure
@@ -674,6 +677,8 @@ INSTALL_CODEBASE_MEMORY=false
 WITH_CODEBASE_MEMORY=false
 INSTALL_MEMPALACE=false
 WITH_MEMPALACE=false
+INSTALL_TOKENECONOMIZER=false
+WITH_TOKENECONOMIZER=false
 MEMPALACE_VERSION="3.11.0"
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
@@ -777,6 +782,14 @@ while [ $# -gt 0 ]; do
     ;;
   --with-mempalace)
     WITH_MEMPALACE=true
+    shift
+    ;;
+  --install-tokeneconomizer)
+    INSTALL_TOKENECONOMIZER=true
+    shift
+    ;;
+  --with-tokeneconomizer)
+    WITH_TOKENECONOMIZER=true
     shift
     ;;
   --)
@@ -947,6 +960,30 @@ if [ "$WITH_SERENA" = true ] || [ "$WITH_CODEBASE_MEMORY" = true ] || [ "$WITH_M
       echo "Error: Pi needs native MCP support for optional MCP setup. Update Pi and rerun setup." >&2
       exit 1
     fi
+  fi
+fi
+
+check_tokeneconomizer_client() {
+  python3 "$PROJECT_ROOT/plugins/install-tokeneconomizer.py" --check-client "$1"
+}
+
+if [ "$INSTALL_TOKENECONOMIZER" = true ] || [ "$WITH_TOKENECONOMIZER" = true ]; then
+  if ! command -v python3 &>/dev/null ||
+    ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+    echo "Error: TokenEconomizer setup requires Python 3.10 or newer." >&2
+    exit 1
+  fi
+  if [ "$INSTALL_TOKENECONOMIZER" = true ]; then
+    if ! command -v git &>/dev/null; then
+      echo "Error: --install-tokeneconomizer requires Git in PATH." >&2
+      exit 1
+    fi
+  elif ! python3 "$PROJECT_ROOT/plugins/install-tokeneconomizer.py" --check; then
+    echo "  Add --install-tokeneconomizer to install the pinned bundle first." >&2
+    exit 1
+  fi
+  if [ "$WITH_TOKENECONOMIZER" = true ]; then
+    for_selected_client check_tokeneconomizer_client
   fi
 fi
 
@@ -1359,6 +1396,11 @@ if [ "$INSTALL_MEMPALACE" = true ]; then
   PATH="$MEMPALACE_BIN_DIR:$PATH"
   export PATH
   hash -r
+fi
+
+# 3.7 Optional TokenEconomizer runtime, without client registration or learned state.
+if [ "$INSTALL_TOKENECONOMIZER" = true ]; then
+  python3 "$PROJECT_ROOT/plugins/install-tokeneconomizer.py" --install
 fi
 
 # --- 4. Apply Personality ---
@@ -1949,6 +1991,14 @@ if [ "$WITH_SERENA" = true ] || [ "$WITH_CODEBASE_MEMORY" = true ]; then
 fi
 if [ "$WITH_MEMPALACE" = true ]; then
   echo "MemPalace setup complete. Restart the selected clients to load MCP and auto-save hooks."
+fi
+
+register_tokeneconomizer_client() {
+  python3 "$PROJECT_ROOT/plugins/install-tokeneconomizer.py" --register "$1"
+}
+
+if [ "$WITH_TOKENECONOMIZER" = true ]; then
+  for_selected_client register_tokeneconomizer_client
 fi
 
 # --- 6. Prune Stale Links ---

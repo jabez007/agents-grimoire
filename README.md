@@ -320,6 +320,7 @@ can be combined with the others and with `--only` or `--skip`:
 ./setup.sh --install-serena --with-serena none     # install and register Serena alone
 ./setup.sh --install-codebase-memory --with-codebase-memory none # codebase-memory alone
 ./setup.sh --install-mempalace --with-mempalace none # install and register MemPalace
+./setup.sh --install-tokeneconomizer --with-tokeneconomizer none # install and register TokenEconomizer
 ```
 
 The MCP registrations below use these user configuration files:
@@ -510,6 +511,77 @@ Auto-save failures record a generic status in
 transcript content. Rerun setup to retry history imports. To disconnect MemPalace,
 remove its MCP entry and the hooks marked `# agents-grimoire: mempalace` from that
 client's settings.
+
+### TokenEconomizer
+
+[TokenEconomizer](https://github.com/microsoft/TokenEconomizer) observes agent
+sessions, proposes restrictions for unused tools, and redirects repeated failure
+loops. Install the bundle and register it for selected Claude Code and Codex clients:
+
+```bash
+./setup.sh --only=claude,codex --install-tokeneconomizer --with-tokeneconomizer none
+```
+
+The two flags are independent:
+
+- `--install-tokeneconomizer` fetches commit
+  [`e428fc9`](https://github.com/microsoft/TokenEconomizer/commit/e428fc91b0f8ffecb5a596d56b14fe2f1485a5f9),
+  builds upstream's self-contained bundle, and verifies its runtime before
+  publishing it under `~/.local/share/agents-grimoire/tokeneconomizer/marketplace`.
+  It requires Git, Python 3.10 or newer, and network access on the first install.
+  A valid installation at the pinned revision is reused. This flag alone neither
+  registers clients nor initializes learned state.
+- `--with-tokeneconomizer` registers that bundle through each client's native
+  plugin commands. It requires Python 3.10 or newer and the installed bundle,
+  or the install flag in the same invocation. It respects `--only`, `--skip`,
+  `CLAUDE_CONFIG_DIR`, and `CODEX_HOME`. Gemini, Antigravity, OpenCode, and Pi
+  registration are skipped with an explanation. Upstream has additional client
+  support, but this installer currently integrates Claude Code and Codex only.
+
+Setup requires Claude Code 2.1.300+ or Codex 0.153.1+ for registration. It reports
+when a client is newer than upstream's tested range, which ends at Claude Code
+2.1.310 and Codex 0.164.0 for this pin. Verify hook behavior on newer clients.
+
+On first registration, setup creates `~/.tokeneconomizer/config.json` with
+`toolprune=propose`, `microskills=off`, and `loopguard=nudge`. These settings are
+shared across clients. `TOKENECONOMIZER_HOME` changes the state directory.
+Existing settings files are preserved, including settings that enable automatic
+pruning. Repository settings and `TE_*` environment overrides still take precedence.
+Setup preserves disabled plugins and refuses to replace a marketplace registered
+from a different source. It leaves personal, `unslop`, and MemPalace hooks intact.
+
+Restart the selected clients after registration. In Codex, review and trust the
+plugin's hooks through `/hooks`, then restart again. Setup does not approve hooks.
+In Claude Code, run `/tokeneconomizer:toolprune refresh-catalog` once and after
+client updates. Check `/tokeneconomizer:status` in Claude Code or
+`$tokeneconomizer:status` in Codex. See the
+[upstream plugin guide](https://github.com/microsoft/TokenEconomizer/blob/e428fc91b0f8ffecb5a596d56b14fe2f1485a5f9/plugin/README.md)
+for per-repository configuration and troubleshooting.
+
+The loop guard makes additional model calls through the agent's existing login
+and consumes its quota. Learned state stays on disk, while judge calls send
+session-derived information through that agent's model provider. Micro-skills can
+add further model calls if enabled. Setup performs no model calls and imports no
+session history. Measure costs and task completion before enabling automatic
+pruning. In Codex, pruning can disable collaboration, goals, and image viewing.
+
+Rerunning both flags retains the pinned revision and refreshes enabled native
+installations. A future grimoire pin update builds and verifies the replacement
+before replacing the managed bundle. Failed builds leave the previous bundle
+intact. Keep the installed marketplace directory in place.
+
+Before uninstalling, run `toolprune restore` for each affected repository and
+client. Then use the native commands for the client being removed:
+
+```bash
+claude plugin uninstall tokeneconomizer@tokeneconomizer
+claude plugin marketplace remove tokeneconomizer
+codex plugin remove tokeneconomizer@tokeneconomizer
+codex plugin marketplace remove tokeneconomizer
+```
+
+Uninstalling leaves learned state on disk. The grimoire's `disconnect` command
+only disconnects souls; it does not uninstall this plugin.
 
 ### Beads
 
@@ -738,6 +810,7 @@ agents-grimoire/
 ├── mcp/           # Optional Serena, codebase-memory, and MemPalace installers
 ├── open-code-review/  # Global Open Code Review rules
 ├── opencode/      # OpenCode config installer
+├── plugins/       # Optional native TokenEconomizer plugin installer
 ├── security/      # Optional Gitleaks installer
 ├── skills/        # Skills, one directory each with a SKILL.md
 ├── souls/         # Personalities installed as global instructions
@@ -770,6 +843,7 @@ reads your history. `verify.sh` runs these, and each can also run on its own:
 | `python3 tests/secret-scanner-smoke.py` | The Gitleaks runner's output boundary and failure handling |
 | `python3 tests/security-tools-smoke.py` | Gitleaks download failures, checksum and executable verification, platforms, upgrades, and repeat runs |
 | `python3 tests/mempalace-smoke.py` | MemPalace installation, configuration, capture, selection, and repeat imports |
+| `python3 tests/tokeneconomizer-smoke.py` | Pinned bundles, native plugin registration, client selection, preserved settings and hooks, and failure handling |
 
 These opt-in checks need installed tools and are not part of `verify.sh`:
 

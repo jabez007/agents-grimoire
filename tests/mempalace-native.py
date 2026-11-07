@@ -43,14 +43,19 @@ def write_claude(path, text, append=False):
             stream.write(json.dumps(message) + "\n")
 
 
-def write_codex(path, marker, append=False):
+def write_codex(path, marker, append=False, modern=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     messages = [{"type": "session_meta", "payload": {"id": "fixture-codex", "cwd": "/fixture/project"}}]
     for role, kind, text in [("user", "input_text", marker), ("assistant", "output_text", "Confirmed the synthetic decision.")]:
         messages.append({"type": "response_item", "payload": {"type": "message", "role": role,
                           "content": [{"type": kind, "text": text}]}})
-        messages.append({"type": "event_msg", "payload": {
-            "type": "user_message" if role == "user" else "agent_message", "message": text}})
+        if modern:
+            item = {"type": "UserMessage" if role == "user" else "AgentMessage",
+                    "content": [{"type": "text" if role == "user" else "Text", "text": text}]}
+            messages.append({"type": "event_msg", "payload": {"type": "item_completed", "item": item}})
+        else:
+            messages.append({"type": "event_msg", "payload": {
+                "type": "user_message" if role == "user" else "agent_message", "message": text}})
     with path.open("a" if append else "w") as stream:
         stream.write("".join(json.dumps(message) + "\n" for message in messages))
 
@@ -86,7 +91,7 @@ def check(binary_directory):
             archive = home / ".codex/archived_sessions/archived.jsonl"
             write_claude(claude, "CLAUDE_FIRST_MARKER We chose sqlite for the synthetic service.")
             write_codex(codex, "CODEX_ONLY_MARKER We chose Rust for a different synthetic service.")
-            write_codex(archive, "CODEX_ARCHIVE_MARKER This is an archived synthetic conversation.")
+            write_codex(archive, "CODEX_ARCHIVE_MARKER This is an archived synthetic conversation.", modern=False)
             original = {path: path.read_bytes() for path in [claude, codex, archive]}
 
             def setup(client):
@@ -145,6 +150,6 @@ def check(binary_directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin-dir", type=Path, required=True, help="Directory containing installed MemPalace 3.11.0 executables")
+    parser.add_argument("--bin-dir", type=Path, required=True, help="Directory containing installed MemPalace 3.11.0+grimoire.1 executables")
     args = parser.parse_args()
     check(args.bin_dir.expanduser().absolute())

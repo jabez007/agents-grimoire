@@ -462,14 +462,21 @@ installed, selected clients:
 ./setup.sh --only=claude --install-mempalace --with-mempalace none
 ```
 
-The flags are independent. `--install-mempalace` installs
-[`mempalace==3.11.0`](https://pypi.org/project/mempalace/3.11.0/) from PyPI in an
-isolated uv tool environment, with executables in `~/.local/bin`. It requires
+The flags are independent. `--install-mempalace` installs the temporary local
+build `mempalace==3.11.0+grimoire.1` in an isolated uv tool environment, with
+executables in `~/.local/bin`. The builder verifies the official
+[3.11.0 wheel](https://pypi.org/project/mempalace/3.11.0/) against a pinned SHA-256
+and backports Codex conversation parsing from
+[PR #2233](https://github.com/MemPalace/mempalace/pull/2233). This adds support for
+`item_completed` events while preserving legacy events and original source paths.
+The wheel and its base are cached in
+`${XDG_CACHE_HOME:-~/.cache}/agents-grimoire/mempalace`.
+It requires
 `uv` and Python 3.11 or newer, uses that interpreter without downloading another
 Python, and skips installation when the expected CLI and server already exist.
 Setup reports when the directory needs to be added to `PATH`.
 
-`--with-mempalace` requires Python 3.11 or newer and the tested MemPalace 3.11.0
+`--with-mempalace` requires Python 3.11 or newer and MemPalace 3.11.0+grimoire.1
 CLI and `mempalace-mcp` in `PATH`, or the combined installation above. It registers
 an absolute executable path with `--transport stdio`. It respects `--only` and
 `--skip`, and honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `PI_CODING_AGENT_DIR`.
@@ -479,6 +486,8 @@ OpenCode 2 `mcp.servers` layout is preserved and requires manual configuration.
 For Claude Code and Codex, `--with-mempalace` also installs auto-save hooks and
 imports existing transcripts. Claude imports `<claude-profile>/projects`.
 Codex imports `<codex-profile>/sessions` and `<codex-profile>/archived_sessions`.
+Imports and hooks exclude Claude `subagents` directories and Codex sessions whose
+original metadata identifies them as subagents, including approval agents.
 The profiles default to `~/.claude` and `~/.codex`, respectively. The Claude-only
 example above leaves Codex and OpenCode configuration and history untouched.
 Selection does not remove earlier registrations or memories from other clients.
@@ -499,6 +508,11 @@ you can rerun setup after a failed import. No separate `mempalace init` is neede
 for this transcript workflow. Project ingestion remains a separate choice.
 Memory stays in the configured MemPalace store, outside this repository.
 Beads and project documents keep their existing responsibilities.
+
+An unsupported Codex transcript now makes capture report a failure even when the
+upstream importer exits successfully. Hook failures leave the transcript pending
+for retry. Remove the temporary build after an official release passes the legacy
+and current Codex capture tests.
 
 Setup preserves existing MemPalace entries and disabled state. For Claude and
 Codex capture, local `mempalace-mcp` entries can supply `--palace`, `--backend`,
@@ -852,7 +866,7 @@ These opt-in checks need installed tools and are not part of `verify.sh`:
 # Without an installed gitleaks, these checks report as skipped.
 GITLEAKS_BIN=/path/to/gitleaks python3 tests/secret-scanner-smoke.py
 
-# Storage checks against an installed MemPalace 3.11.0, using synthetic
+# Storage checks against an installed MemPalace 3.11.0+grimoire.1, using synthetic
 # transcripts, temporary SQLite storage, and a local fake embedding endpoint.
 python3 tests/mempalace-native.py --bin-dir ~/.local/bin
 

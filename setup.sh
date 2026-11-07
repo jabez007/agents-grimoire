@@ -679,7 +679,7 @@ INSTALL_MEMPALACE=false
 WITH_MEMPALACE=false
 INSTALL_TOKENECONOMIZER=false
 WITH_TOKENECONOMIZER=false
-MEMPALACE_VERSION="3.11.0"
+MEMPALACE_VERSION="3.11.0+grimoire.1"
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
 # rather than echoing, so an unknown name can exit the script instead of only
@@ -1378,9 +1378,10 @@ if [ "$INSTALL_MEMPALACE" = true ]; then
     echo "MemPalace $MEMPALACE_VERSION already installed: $MEMPALACE_BIN_DIR"
   else
     echo "Installing MemPalace $MEMPALACE_VERSION (explicitly requested)..."
+    MEMPALACE_WHEEL="$(python3 "$PROJECT_ROOT/mcp/build-mempalace.py")"
     if ! UV_TOOL_BIN_DIR="$MEMPALACE_BIN_DIR" uv tool install --upgrade \
       --python "$(command -v python3)" --no-python-downloads \
-      --default-index https://pypi.org/simple "mempalace==$MEMPALACE_VERSION"; then
+      --default-index https://pypi.org/simple "$MEMPALACE_WHEEL"; then
       echo "Error: Failed to install MemPalace with uv." >&2
       exit 1
     fi

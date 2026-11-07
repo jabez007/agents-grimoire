@@ -96,6 +96,9 @@ def mine(client, executable, source, target):
     arguments, environment = target
     result = subprocess.run([executable, *arguments, "mine", str(source), "--mode", "convos"],
                             env=environment, capture_output=True, timeout=3600)
+    if b"source remains eligible for retry" in result.stderr:
+        record(client, "unsupported transcript; parser update required; import remains pending")
+        raise ValueError(f"MemPalace skipped an unsupported {client} transcript; parser update required")
     if result.returncode:
         record(client, "import failed; rerun setup to retry")
         raise ValueError(f"MemPalace import failed for {client}: {source} (exit {result.returncode}); rerun setup to retry")
@@ -152,15 +155,15 @@ def setup(client, executable):
     merge_hooks(client, executable)
     if client == "codex":
         print("  Codex: review and trust the installed hooks with /hooks before auto-save can run.")
-    roots = [root for root in transcript_roots(client)
-             if root.is_dir() and any(path.is_file() and not path.is_symlink() for path in root.rglob("*.jsonl"))]
-    if not roots:
+    sources = [path for root in transcript_roots(client) if root.is_dir()
+               for path in sorted(root.rglob("*.jsonl")) if valid_transcript(client, path)]
+    if not sources:
         print(f"  {client}: no existing transcripts found; hooks will capture future sessions")
         return
     with capture_lock(wait=True):
-        for root in roots:
-            print(f"  Importing {client} transcripts from {root}; MemPalace skips unchanged files. First use may download an embedding model.", flush=True)
-            mine(client, executable, root, target)
+        print(f"  Importing {len(sources)} {client} user transcripts; unchanged files are skipped. First use may download an embedding model.", flush=True)
+        for source in sources:
+            mine(client, executable, source, target)
     print(f"  Imported {client} transcript history; source files were left unchanged")
 
 
@@ -168,7 +171,26 @@ def valid_transcript(client, path):
     if path.is_symlink() or path.suffix != ".jsonl" or not path.is_file():
         return False
     resolved = path.resolve()
-    return any(resolved.is_relative_to(root.resolve()) for root in transcript_roots(client))
+    if not any(resolved.is_relative_to(root.resolve()) for root in transcript_roots(client)):
+        return False
+    return not agent_transcript(client, path)
+
+
+def agent_transcript(client, path):
+    """Use the original session metadata so later guardian context cannot change ownership."""
+    if client == "claude":
+        return any(part.lower() == "subagents" for part in path.parts)
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("type") == "session_meta":
+                payload = entry.get("payload")
+                source = payload.get("source") if isinstance(payload, dict) else None
+                return isinstance(source, dict) and "subagent" in source
+    return False
 
 
 def pending_files(client, executable, source):

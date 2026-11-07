@@ -123,6 +123,25 @@ Codex also recognized all three generated hooks and required explicit trust.
 Gemini, Antigravity, and Pi have configuration-fixture coverage, without live
 client verification. These checks do not assess memory retrieval quality.
 
+The temporary `3.11.0+grimoire.1` build adds Codex `item_completed` parsing while
+retaining the official miner and its source identities. `mcp/build-mempalace.py`
+verifies the base wheel SHA-256, updates the local version and wheel records, and
+packages `mcp/mempalace_codex.py`. Its receipt records the base hash and upstream
+PR revision. No model or palace access occurs during the build.
+
+Run `python3 tests/mempalace-backport.py` for offline parser and wheel checks.
+`python3 tests/mempalace-native.py --bin-dir ~/.local/bin` exercises both Codex
+event formats, Claude capture, repeated imports, and all three lifecycle hooks
+against synthetic transcripts and temporary storage. Replace the local build
+with an official release only after those tests pass, then remove the builder
+and parser backport together. Existing MCP processes require a reconnect to load
+the new runtime.
+
+Writer locking retains upstream 3.11.0 behavior. A stdio MCP process can keep
+the palace writer lease after a mining call, including a dry run. If that lease
+blocks a CLI backfill, reconnect the idle MemPalace server before retrying the
+pending capture. This is a separate upstream follow-up from parser compatibility.
+
 ## Pilot fixtures
 
 The pilot verification output is packaged under

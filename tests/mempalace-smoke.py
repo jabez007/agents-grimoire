@@ -5,6 +5,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -39,13 +40,18 @@ class Fixture(unittest.TestCase):
 class SetupTests(Fixture):
     def setUp(self):
         super().setUp()
+        (self.bin / "python3").unlink()
+        self.stub("python3", f'''case "$1" in
+ */mcp/build-mempalace.py) printf '%s\\n' '/fixture/mempalace-3.11.0+grimoire.1-py3-none-any.whl'; exit 0 ;;
+esac
+exec {shlex.quote(sys.executable)} "$@"''')
         self.stub("opencode")
         self.stub("npm", "exit 99")
         self.stub("uv", '''
 printf '%s\n' "$*" >>"$INSTALL_LOG"
 [ "${MEM_INSTALL_FAIL:-0}" = 0 ] || exit 1
 mkdir -p "$UV_TOOL_BIN_DIR"
-printf '%s\n' '#!/bin/sh' 'test "$1" = --version || exit 99' "echo MemPalace ${MEM_VERSION:-3.11.0}" >"$UV_TOOL_BIN_DIR/mempalace"
+printf '%s\n' '#!/bin/sh' 'test "$1" = --version || exit 99' "echo MemPalace ${MEM_VERSION:-3.11.0+grimoire.1}" >"$UV_TOOL_BIN_DIR/mempalace"
 chmod +x "$UV_TOOL_BIN_DIR/mempalace"
 [ "${MEM_MISSING_SERVER:-0}" = 0 ] || exit 0
 printf '%s\n' '#!/bin/sh' 'echo started >>"$SERVER_LOG"' 'exit 99' >"$UV_TOOL_BIN_DIR/mempalace-mcp"
@@ -69,7 +75,7 @@ chmod +x "$UV_TOOL_BIN_DIR/mempalace-mcp"
         result = self.setup("--install-mempalace", "--only=opencode", "none")
         command = (self.root / "installs").read_text()
         self.assertIn("tool install --upgrade --python", command)
-        self.assertIn("--no-python-downloads --default-index https://pypi.org/simple mempalace==3.11.0", command)
+        self.assertIn("--no-python-downloads --default-index https://pypi.org/simple /fixture/mempalace-3.11.0+grimoire.1-py3-none-any.whl", command)
         self.assertIn("Add " + str(self.home / ".local/bin"), result.stdout)
         config = json.loads((self.home / ".config/opencode/opencode.json").read_text())
         self.assertNotIn("mcp", config)
@@ -98,7 +104,7 @@ chmod +x "$UV_TOOL_BIN_DIR/mempalace-mcp"
         self.assertFalse((self.home / ".mempalace").exists())
 
     def test_registration_only_uses_existing_runtime_and_selected_clients(self):
-        self.stub("mempalace", 'test "$1" = --version || exit 99\necho "MemPalace 3.11.0"')
+        self.stub("mempalace", 'test "$1" = --version || exit 99\necho "MemPalace 3.11.0+grimoire.1"')
         self.stub("mempalace-mcp", 'echo started >>"$SERVER_LOG"\nexit 99')
         self.stub("codex")
         self.setup("--with-mempalace", "--only=codex", "none")
@@ -244,11 +250,13 @@ class CaptureTests(Fixture):
 import hashlib,json,os,sys,time
 from pathlib import Path
 if sys.argv[1:]==['--version']:
- print('MemPalace 3.11.0');sys.exit(0)
+ print('MemPalace 3.11.0+grimoire.1');sys.exit(0)
 index=sys.argv.index('mine');source=Path(sys.argv[index+1])
 store=Path(os.environ['FAKE_STORE']);state=json.loads(store.read_text()) if store.exists() else {}
 for path in sorted(source.rglob('*.jsonl')) if source.is_dir() else [source]:
  if path.is_symlink():continue
+ if path.name==os.environ.get('UNSUPPORTED_FILE'):
+  print('Skipping PRIVATE_TRANSCRIPT_MARKER: Codex rollout contains no complete supported conversation; source remains eligible for retry',file=sys.stderr);continue
  if path.name==os.environ.get('FAIL_FILE'):sys.exit(1)
  digest=hashlib.sha256(path.read_bytes()).hexdigest()
  if state.get(str(path))==digest:continue
@@ -358,6 +366,43 @@ for path in sorted(source.rglob('*.jsonl')) if source.is_dir() else [source]:
         self.hook(source)
         self.assertEqual(len(self.mines()), 2)
         self.assertFalse(list((state / "pending").glob("*.pending")))
+
+    def test_successful_exit_with_unsupported_transcript_is_not_success(self):
+        source = self.transcript("codex")
+        self.env["UNSUPPORTED_FILE"] = source.name
+        result = self.setup("codex", success=False)
+        self.assertIn("unsupported", result.stderr)
+        self.assertNotIn("PRIVATE_TRANSCRIPT_MARKER", result.stderr)
+        self.assertEqual(self.mines(), [])
+
+    def test_unsupported_hook_stays_pending_without_logging_content(self):
+        source = self.transcript("codex")
+        self.setup("codex")
+        source.write_text(source.read_text() + "new turn\n")
+        self.env["UNSUPPORTED_FILE"] = source.name
+        self.hook(source, client="codex")
+        state = self.home / ".local/state/agents-grimoire/mempalace"
+        self.assertTrue(list((state / "pending").glob("*.pending")))
+        self.assertNotIn("PRIVATE_TRANSCRIPT_MARKER", (state / "capture.log").read_text())
+        self.env.pop("UNSUPPORTED_FILE")
+        self.hook(source, client="codex")
+        self.assertFalse(list((state / "pending").glob("*.pending")))
+
+    def test_agent_transcripts_are_excluded_from_setup_and_hooks(self):
+        own = self.transcript("codex")
+        agent = self.transcript("codex", "agent.jsonl")
+        agent.write_text(json.dumps({"type": "session_meta", "payload": {
+            "source": {"subagent": {"other": "guardian"}}}}) + "\n" +
+            json.dumps({"type": "session_meta", "payload": {"source": "cli"}}) + "\n")
+        claude_agent = self.home / ".claude/projects/example/session/subagents/agent.jsonl"
+        claude_agent.parent.mkdir(parents=True)
+        claude_agent.write_text(own.read_text())
+        self.setup("codex")
+        self.setup("claude")
+        self.assertEqual([row["source"] for row in self.mines()], [str(own)])
+        self.hook(agent, client="codex")
+        self.hook(claude_agent, client="claude")
+        self.assertEqual([row["source"] for row in self.mines()], [str(own)])
 
     def test_precompact_ignores_other_clients_and_symlinks(self):
         own = self.transcript("claude")

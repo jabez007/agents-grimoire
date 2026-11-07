@@ -19,6 +19,7 @@ python3 "$PROJECT_ROOT/tests/skill-pilot-smoke.py"
 python3 "$PROJECT_ROOT/tests/secret-scanner-smoke.py"
 python3 "$PROJECT_ROOT/tests/security-tools-smoke.py"
 python3 "$PROJECT_ROOT/tests/mempalace-smoke.py"
+python3 "$PROJECT_ROOT/tests/mempalace-backport.py"
 python3 "$PROJECT_ROOT/tests/tokeneconomizer-smoke.py"
 
 echo "verification: passed"

@@ -12,7 +12,10 @@ import subprocess
 import sys
 from contextlib import contextmanager
 
-from client_config import config_path, write_config
+# Allow direct execution by path from any working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from shared.client_config import config_path, write_config
 
 MARKER = " # agents-grimoire: mempalace"
 EVENTS = ("Stop", "PreCompact", "SessionEnd")

@@ -11,8 +11,12 @@ import subprocess
 import sys
 import tempfile
 
-from client_config import ClientConfig, local_server, toml_value, write_config
+# Allow direct execution by path from any working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from client_config import ClientConfig, local_server
+
+from shared.client_config import toml_value, write_config
 
 # Serena v2.0.0. Pin the commit so a moved tag cannot change the installed code.
 SERENA_SOURCE = "git+https://github.com/oraios/serena@4c4268f9c0adf8743a75e6dda2ef1fa635f34cc3"

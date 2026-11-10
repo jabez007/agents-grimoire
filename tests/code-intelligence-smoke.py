@@ -20,6 +20,7 @@ import urllib.error
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "mcp/install-codebase-memory.py"
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "mcp"))
 SPEC = importlib.util.spec_from_file_location("install_codebase_memory", INSTALLER)
 CBM = importlib.util.module_from_spec(SPEC)
@@ -436,7 +437,7 @@ class ConfigTests(Fixture):
             for entry in invalid:
                 with self.subTest(cli=cli, entry=entry):
                     if cli == "codex":
-                        from client_config import toml_value
+                        from shared.client_config import toml_value
 
                         original = '[mcp_servers.codebase-memory]\n' + ''.join(
                             f'{field} = {toml_value(value)}\n' for field, value in entry.items()

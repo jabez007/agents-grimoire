@@ -113,6 +113,23 @@ Both flags take comma-separated lists and cannot be combined. The
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
 
+Whenever Codex is selected and installed, setup sets its global permission default
+to **Approve for me** in `$CODEX_HOME/config.toml`, defaulting to
+`~/.codex/config.toml`. No option flag is needed. Every run enforces these values,
+including when the file already has different values:
+
+```toml
+approval_policy = "on-request"
+approvals_reviewer = "auto_review"
+sandbox_mode = "workspace-write"
+```
+
+Codex setup requires Python 3.11 or newer. The update preserves unrelated settings,
+follows config symlinks, and backs up existing files before changes. Reruns leave an
+already-correct file untouched. Restart Codex and start a new session to use the
+defaults. [Auto-review](https://learn.chatgpt.com/docs/sandboxing/auto-review)
+reviews eligible approval requests while the workspace sandbox stays in place.
+
 Activating a soul writes every soul file in the table for the CLIs that `--only` and
 `--skip` select, whether or not that CLI is installed. It also writes
 `~/.agents/AGENTS.md`. That path is the cross-CLI AGENTS.md convention, not any one
@@ -817,6 +834,7 @@ The manual skills are `blast-radius`, `create-verification-skill`,
 agents-grimoire/
 ├── agents/        # Agent definitions
 ├── claude/        # Claude-only instructions imported by the generated wrapper
+├── codex/         # Codex permission configuration
 ├── commands/      # Slash commands
 ├── docs/          # Background research and maintainer notes
 ├── instructions/  # Cross-CLI rules: the engineering baseline and the authority policy
@@ -826,6 +844,7 @@ agents-grimoire/
 ├── opencode/      # OpenCode config installer
 ├── plugins/       # Optional native TokenEconomizer plugin installer
 ├── security/      # Optional Gitleaks installer
+├── shared/        # Client configuration utilities shared by setup scripts
 ├── skills/        # Skills, one directory each with a SKILL.md
 ├── souls/         # Personalities installed as global instructions
 ├── tests/         # Setup and skill contract tests
@@ -847,6 +866,7 @@ reads your history. `verify.sh` runs these, and each can also run on its own:
 | Command | Checks |
 | :--- | :--- |
 | `tests/setup-smoke.sh` | Installer behavior across all CLIs, preservation of personal files, prerequisite checks, and optional-tool flag routing |
+| `python3 tests/codex-permissions-smoke.py` | Global Codex permission defaults, existing config preservation, backups, reruns, custom profiles, and client selection |
 | `tests/strand-weaver-smoke.sh` | Strand Weaver's static contract, plus live Beads checks in a temporary git repository when `bd` is installed |
 | `python3 tests/claude-hook-smoke.py` | The Claude `unslop` hook merge |
 | `python3 tests/opencode-instructions-smoke.py` | The OpenCode `instructions` merge |

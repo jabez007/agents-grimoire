@@ -22,6 +22,7 @@
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
 # --only and --skip accept comma-separated lists and cannot be combined.
+# Codex setup always configures Approve for me with the workspace-write sandbox.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
 # --install-review-tools authorizes isolated tools and a global npm OCR install.
 # --install-security-tools authorizes a pinned Gitleaks binary in ~/.local/bin.
@@ -897,6 +898,13 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   fi
 fi
 
+if cli_enabled codex && command -v codex &>/dev/null; then
+  if ! command -v python3 &>/dev/null || ! python3 -c 'import tomllib' &>/dev/null; then
+    echo "Error: Codex setup requires Python 3.11 or newer to configure permission defaults." >&2
+    exit 1
+  fi
+fi
+
 if [ "$WITH_SERENA" = true ] || [ "$INSTALL_SERENA" = true ]; then
   if ! command -v python3 &>/dev/null || ! python3 -c 'import tomllib' &>/dev/null; then
     echo "Error: Serena setup requires Python 3.11 or newer." >&2
@@ -1502,6 +1510,7 @@ SKIPPED_SKILLS=0
 # 5.1 Codex CLI
 if cli_enabled codex && command -v codex &>/dev/null; then
   echo "Configuring Codex CLI..."
+  python3 "$PROJECT_ROOT/codex/configure-permissions.py"
 
   # Codex reads one global file and can't import others, so the baseline and
   # authority policy reach it only through the generated wrapper.

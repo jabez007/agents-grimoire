@@ -9,6 +9,9 @@ trap 'rm -rf "$TEST_ROOT"' EXIT
 FAKE_BIN="$TEST_ROOT/bin"
 FAKE_HOME="$TEST_ROOT/home"
 mkdir -p "$FAKE_BIN" "$FAKE_HOME"
+# Codex setup needs the same Python 3.11+ interpreter as the verification suite.
+REAL_SETUP_PYTHON="$(python3 -c 'import sys; print(sys.executable)')"
+ln -s "$REAL_SETUP_PYTHON" "$FAKE_BIN/python3"
 mkdir -p "$FAKE_HOME/.claude"
 : >"$FAKE_HOME/.claude/CLAUDE.md"
 
@@ -408,6 +411,7 @@ test ! -e "$FAKE_HOME/.pi/agent/AGENTS.md"
 test ! -e "$SHARED_WRAPPER"
 
 # Claude setup checks for Python before it writes any configuration.
+unlink "$FAKE_BIN/python3"
 ln -s /bin/false "$FAKE_BIN/python3"
 if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude faolan >"$TEST_ROOT/claude-no-python.out" 2>&1; then
@@ -415,6 +419,7 @@ if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   exit 1
 fi
 unlink "$FAKE_BIN/python3"
+ln -s "$REAL_SETUP_PYTHON" "$FAKE_BIN/python3"
 grep -Fq 'Claude setup requires python3' "$TEST_ROOT/claude-no-python.out"
 test ! -e "$CLAUDE_WRAPPER"
 test ! -e "$SHARED_WRAPPER"
@@ -863,8 +868,8 @@ unlink "$FAKE_BIN/git"
 # The security flag is independent of the review-tool flag. Stub only its
 # Python entry point here; security-tools-smoke.py exercises the real helper.
 SECURITY_INSTALL_LOG="$TEST_ROOT/security-install.log"
-REAL_SETUP_PYTHON="$(command -v python3)"
 export SECURITY_INSTALL_LOG REAL_SETUP_PYTHON
+unlink "$FAKE_BIN/python3"
 cat >"$FAKE_BIN/python3" <<'SH'
 #!/usr/bin/env bash
 case "${1-}" in

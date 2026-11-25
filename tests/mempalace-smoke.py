@@ -246,7 +246,7 @@ class CaptureTests(Fixture):
         self.stub("mempalace-mcp", "exit 99")
         self.env.update(FAKE_STORE=str(self.root / "store.json"), FAKE_MINES=str(self.root / "mines.jsonl"))
         runtime = self.bin / "mempalace"
-        runtime.write_text(f"#!{sys.executable}\n" + '''
+        runtime.write_text(f"#!{sys.executable}\n" + """
 import hashlib,json,os,sys,time
 from pathlib import Path
 if sys.argv[1:]==['--version']:
@@ -257,7 +257,7 @@ for path in sorted(source.rglob('*.jsonl')) if source.is_dir() else [source]:
  if path.is_symlink():continue
  if path.name==os.environ.get('UNSUPPORTED_FILE'):
   print('Skipping PRIVATE_TRANSCRIPT_MARKER: Codex rollout contains no complete supported conversation; source remains eligible for retry',file=sys.stderr);continue
- if path.name==os.environ.get('FAIL_FILE'):sys.exit(1)
+ if path.name==os.environ.get('FAIL_FILE'):print(os.environ.get('FAIL_STDERR',''),file=sys.stderr);sys.exit(1)
  digest=hashlib.sha256(path.read_bytes()).hexdigest()
  if state.get(str(path))==digest:continue
  ready=os.environ.get('MINE_READY')
@@ -265,7 +265,7 @@ for path in sorted(source.rglob('*.jsonl')) if source.is_dir() else [source]:
  time.sleep(float(os.environ.get('MINE_DELAY','0')))
  with open(os.environ['FAKE_MINES'],'a') as log:log.write(json.dumps({'source':str(path),'args':sys.argv[1:],'digest':digest})+'\\n')
  state[str(path)]=digest;store.write_text(json.dumps(state))
-''')
+""")
         runtime.chmod(0o755)
 
     def transcript(self, client, name="session.jsonl"):
@@ -295,6 +295,104 @@ for path in sorted(source.rglob('*.jsonl')) if source.is_dir() else [source]:
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {})
+
+    def session(self, client, cwd, name="session.jsonl"):
+        """Write a transcript whose metadata records cwd, as each client does."""
+        path = self.transcript(client, name)
+        record = (
+            {"type": "user", "cwd": str(cwd)}
+            if client == "claude"
+            else {"type": "session_meta", "payload": {"cwd": str(cwd)}}
+        )
+        path.write_text(json.dumps(record) + "\n" + path.read_text())
+        return path
+
+    def git(self, *args):
+        subprocess.run(
+            ["git", *args], cwd=self.root, env=self.env, check=True, capture_output=True
+        )
+
+    def wing_of(self, source):
+        args = next(
+            row["args"]
+            for row in reversed(self.mines())
+            if row["source"] == str(source)
+        )
+        return args[args.index("--wing") + 1] if "--wing" in args else None
+
+    def test_transcripts_file_into_their_project_wing(self):
+        repo = self.root / "Acme-Portal Repo"
+        self.git("init", "-q", str(repo))
+        self.git(
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        )
+        self.git(
+            "-C", str(repo), "worktree", "add", "-q", str(self.root / "feature-tree")
+        )
+        (repo / "addons").mkdir()
+        cases = {
+            self.session(
+                "claude", repo / "addons", "subdirectory.jsonl"
+            ): "acme_portal_repo",
+            self.session(
+                "claude", self.root / "feature-tree", "worktree.jsonl"
+            ): "acme_portal_repo",
+            self.session(
+                "claude", self.root / "gone" / ".claude/worktrees/x", "gone.jsonl"
+            ): "gone",
+            self.session("claude", self.home, "home.jsonl"): {
+                "darwin": "mac",
+                "win32": "windows",
+            }.get(sys.platform, "linux")
+            + "_workstation",
+            self.transcript("claude", "no-cwd.jsonl"): None,
+        }
+        self.setup()
+        for source, wing in cases.items():
+            with self.subTest(source=source.name):
+                self.assertEqual(self.wing_of(source), wing)
+        codex = self.session("codex", repo, "rollout.jsonl")
+        self.setup("codex")
+        self.assertEqual(self.wing_of(codex), "acme_portal_repo")
+        hooked = self.session("claude", repo, "hooked.jsonl")
+        self.hook(hooked)
+        self.assertEqual(self.wing_of(hooked), "acme_portal_repo")
+
+    def test_capture_log_records_time_outcome_and_error_type(self):
+        source = self.session("claude", self.home)
+        self.setup()
+        state = self.home / ".local/state/agents-grimoire/mempalace"
+        source.write_text(source.read_text() + "PRIVATE_TRANSCRIPT_MARKER new turn\n")
+        self.env.update(
+            FAIL_FILE=source.name,
+            FAIL_STDERR="purge failed (InternalError('PRIVATE_TRANSCRIPT_MARKER'))",
+        )
+        self.hook(source)
+        entries = [
+            json.loads(line)
+            for line in (state / "capture.log").read_text().splitlines()
+        ]
+        imported = [entry for entry in entries if entry["status"] == "imported"]
+        self.assertEqual([entry["source"] for entry in imported], [source.name])
+        self.assertTrue(imported[0]["wing"].endswith("_workstation"))
+        failed = [entry for entry in entries if entry.get("errors")]
+        self.assertEqual(failed[0]["errors"], ["InternalError"])
+        self.assertEqual(failed[0]["exit"], 1)
+        for entry in entries:
+            self.assertRegex(entry["time"], r"^\d{4}-\d\d-\d\dT")
+        self.assertNotIn(
+            "PRIVATE_TRANSCRIPT_MARKER", (state / "capture.log").read_text()
+        )
 
     def test_only_claude_merges_hooks_and_backfills_only_claude(self):
         claude = self.transcript("claude")

@@ -7,10 +7,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
 from contextlib import contextmanager
+from datetime import UTC, datetime
 
 # Allow direct execution by path from any working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -89,22 +91,134 @@ def capture_lock(wait):
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def record(client, status):
-    descriptor = os.open(state_directory() / "capture.log", os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+def record(client, status, **details):
+    """Append one capture outcome. Details name files and error types, never transcript text."""
+    entry = {
+        "time": datetime.now(UTC).isoformat(timespec="seconds"),
+        "client": client,
+        "status": status,
+        **details,
+    }
+    descriptor = os.open(
+        state_directory() / "capture.log", os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600
+    )
     with os.fdopen(descriptor, "a") as stream:
-        stream.write(json.dumps({"client": client, "status": status}) + "\n")
+        stream.write(json.dumps(entry) + "\n")
+
+
+def error_types(stderr):
+    """Exception class names in MemPalace's stderr. Its messages can quote transcripts."""
+    names = re.findall(rb"\b([A-Z]\w*(?:Error|Exception))\b", stderr)
+    return sorted({name.decode() for name in names})
+
+
+def session_cwd(source):
+    """The working directory a transcript records: Claude's cwd, or Codex's session_meta payload.cwd."""
+    with source.open(encoding="utf-8", errors="replace") as stream:
+        for _, line in zip(range(200), stream):
+            if '"cwd"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            payload = entry.get("payload") if isinstance(entry, dict) else None
+            for holder in (entry, payload):
+                cwd = holder.get("cwd") if isinstance(holder, dict) else None
+                if isinstance(cwd, str) and cwd.strip():
+                    return Path(cwd)
+    return None
+
+
+def project_root(cwd):
+    """The main checkout of the repository containing cwd, or cwd outside a repository.
+
+    Linked worktrees resolve to the repository they were created from. A
+    directory that no longer exists falls back to the worktree path markers
+    MemPalace's own hooks recognize.
+    """
+    for marker in ("/.claude/worktrees/", "/.worktrees/"):
+        if marker in str(cwd):
+            return Path(str(cwd).split(marker, 1)[0])
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(cwd),
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+                "--show-toplevel",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return cwd
+    lines = result.stdout.splitlines()
+    if result.returncode or len(lines) != 2:
+        return cwd
+    common, toplevel = Path(lines[0]), Path(lines[1])
+    return common.parent if common.name == ".git" else toplevel
+
+
+def project_wing(source):
+    """The wing for a transcript: its repository's directory name, slugged as MemPalace does.
+
+    Sessions in the home directory share the per-machine wing MemPalace's own
+    hooks use. Returns None when the transcript records no working directory,
+    which leaves MemPalace's default wing in place.
+    """
+    cwd = session_cwd(source)
+    if cwd is None:
+        return None
+    if cwd == Path.home():
+        return {"darwin": "mac", "win32": "windows"}.get(
+            sys.platform, "linux"
+        ) + "_workstation"
+    # Mirrors mempalace.config.normalize_wing_name (3.12.0). This script runs on
+    # the system interpreter, which cannot import MemPalace, and MemPalace
+    # files an explicit --wing as given.
+    slug = project_root(cwd).name.lower().replace(" ", "_").replace("-", "_")
+    slug = re.sub(r"\.{2,}", ".", re.sub(r"[^\w.']+", "_", slug))
+    return slug[:120].strip("_.'") or "sessions"
 
 
 def mine(client, executable, source, target):
     arguments, environment = target
-    result = subprocess.run([executable, *arguments, "mine", str(source), "--mode", "convos"],
-                            env=environment, capture_output=True, timeout=3600)
+    wing = project_wing(source)
+    command = [executable, *arguments, "mine", str(source), "--mode", "convos"]
+    result = subprocess.run(
+        command + (["--wing", wing] if wing else []),
+        env=environment,
+        capture_output=True,
+        timeout=3600,
+        check=False,
+    )
     if b"source remains eligible for retry" in result.stderr:
-        record(client, "unsupported transcript; parser update required; import remains pending")
-        raise ValueError(f"MemPalace skipped an unsupported {client} transcript; parser update required")
+        record(
+            client,
+            "unsupported transcript; parser update required; import remains pending",
+            source=source.name,
+        )
+        raise ValueError(
+            f"MemPalace skipped an unsupported {client} transcript; parser update required"
+        )
     if result.returncode:
-        record(client, "import failed; rerun setup to retry")
-        raise ValueError(f"MemPalace import failed for {client}: {source} (exit {result.returncode}); rerun setup to retry")
+        record(
+            client,
+            "import failed; rerun setup to retry",
+            source=source.name,
+            exit=result.returncode,
+            errors=error_types(result.stderr),
+        )
+        raise ValueError(
+            f"MemPalace import failed for {client}: {source} (exit {result.returncode}); rerun setup to retry"
+        )
+    record(client, "imported", source=source.name, wing=wing)
 
 
 def merge_hooks(client, executable):

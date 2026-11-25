@@ -522,6 +522,16 @@ before auto-save can run.** See the [Codex hooks documentation](https://learn.ch
 Gemini, Antigravity, OpenCode, and Pi receive MCP registration only. Setup reports
 that automatic capture is unavailable and imports none of their history.
 
+Each transcript files into its project's wing. Capture reads the working
+directory the transcript records, resolves it to the main checkout of its Git
+repository (so linked worktrees and subdirectories share one wing), and names
+the wing after that directory using MemPalace's wing slug rule: `Acme-Portal`
+becomes `acme_portal`. Sessions started in the home directory use MemPalace's
+per-machine wing, such as `linux_workstation`. On its own, MemPalace's importer
+files every AI-client transcript into one `wing_api` wing, so every search mixes
+projects. Palaces imported that way can be split with
+`mempalace wings split`.
+
 Imports use MemPalace's conversation importer, leave source files unchanged,
 and can create the memory store and download an embedding model on first use.
 MemPalace skips unchanged transcripts on repeat imports and tracks progress so
@@ -541,9 +551,12 @@ and environment values. Disabled entries skip hooks and import. Custom commands,
 remote connections, or unsupported arguments cause capture setup to stop with
 an explanation, preserving the registration. New entries disable Chroma telemetry.
 
-Auto-save failures record a generic status in
-`${XDG_STATE_HOME:-~/.local/state}/agents-grimoire/mempalace/capture.log` without
-transcript content. Rerun setup to retry history imports. To disconnect MemPalace,
+Each import and auto-save appends one JSON line to
+`${XDG_STATE_HOME:-~/.local/state}/agents-grimoire/mempalace/capture.log` with
+its UTC time, client, status, transcript file name, and wing. Failures also record
+the exit code and the exception type names from MemPalace's error output. The log
+never includes transcript content or MemPalace's error messages, which can quote
+it. Rerun setup to retry history imports. To disconnect MemPalace,
 remove its MCP entry and the hooks marked `# agents-grimoire: mempalace` from that
 client's settings.
 

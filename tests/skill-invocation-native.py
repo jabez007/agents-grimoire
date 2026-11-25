@@ -195,7 +195,7 @@ def codex(home, project, env, url, requests):
 def claude(home, project, env, url, requests):
     env.update(ANTHROPIC_API_KEY="fixture-only", ANTHROPIC_BASE_URL=url)
     settings = home / ".claude/settings.json"
-    subprocess.run(["python3", str(ROOT / "claude/install-unslop-hook.py"),
+    subprocess.run(["python3", str(ROOT / "claude/install-prompt-hook.py"),
                     str(settings), str(MANUAL["unslop"])], check=True, capture_output=True)
     for name in [None, *sorted(MANUAL)]:
         requests.clear()

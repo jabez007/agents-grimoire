@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-INSTALLER = PROJECT_ROOT / "claude/install-unslop-hook.py"
+INSTALLER = PROJECT_ROOT / "claude/install-prompt-hook.py"
 
 
 class ClaudeHookTests(unittest.TestCase):
@@ -63,13 +63,13 @@ class ClaudeHookTests(unittest.TestCase):
         self.assertEqual(result["enabledPlugins"], original["enabledPlugins"])
         self.assertEqual(result["hooks"]["Stop"], [personal])
         self.assertEqual(result["hooks"]["UserPromptSubmit"][0], personal)
-        backups = list(self.root.glob("settings.json.before-unslop-*"))
+        backups = list(self.root.glob("settings.json.before-prompt-hook-*"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), original_bytes)
         installed = self.settings.read_bytes()
         self.install()
         self.assertEqual(self.settings.read_bytes(), installed)
-        self.assertEqual(list(self.root.glob("settings.json.before-unslop-*")), backups)
+        self.assertEqual(list(self.root.glob("settings.json.before-prompt-hook-*")), backups)
 
     def test_upgrade_and_deduplicate_managed_hooks(self):
         old = {"type": "command", "command": "cat /old/skill # agents-grimoire: unslop"}
@@ -114,7 +114,7 @@ class ClaudeHookTests(unittest.TestCase):
                 self.settings.write_text(value)
                 self.install(success=False)
                 self.assertEqual(self.settings.read_text(), value)
-                self.assertEqual(list(self.root.glob("*.before-unslop-*")), [])
+                self.assertEqual(list(self.root.glob("*.before-prompt-hook-*")), [])
 
     def test_preserve_settings_symlink(self):
         target = self.root / "personal.json"

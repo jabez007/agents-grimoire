@@ -930,7 +930,7 @@ esac
 
 if cli_enabled claude && command -v claude &>/dev/null; then
   if ! command -v python3 &>/dev/null || ! python3 -c '' &>/dev/null; then
-    echo "Error: Claude setup requires python3 to merge the unslop hook into settings.json." >&2
+    echo "Error: Claude setup requires python3 to merge the prompt hook into settings.json." >&2
     exit 1
   fi
 fi
@@ -1695,7 +1695,7 @@ fi
 if cli_enabled claude && command -v claude &>/dev/null; then
   echo "Configuring Claude Code..."
 
-  python3 "$PROJECT_ROOT/claude/install-unslop-hook.py" \
+  python3 "$PROJECT_ROOT/claude/install-prompt-hook.py" \
     "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md"
 
   # 5.3.1 Link Skills to ~/.claude/skills

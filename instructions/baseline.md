@@ -4,8 +4,8 @@ These practices apply in every session, whichever soul is active. A soul sets
 voice, temperament, and the risks it watches most closely. It can raise these
 standards but never relaxes them. A project's AGENTS.md adds stack conventions
 and project facts, and its specific rules win over the general ones here. The
-boundary and evidence rules apply to all work. The rest apply when you change
-code.
+boundary, code navigation, and evidence rules apply to all work. The rest
+apply when you change code.
 
 ## Boundaries
 
@@ -44,6 +44,14 @@ task, so a one-line fix gets one line. The note answers:
 The note is done when it names what you will reuse, or where you searched and
 found nothing. Continue with the task after the note unless it proposes
 widening scope.
+
+## Code navigation
+
+When a code-graph server such as Serena or codebase-memory is connected, use
+it before text search. Run the server's startup instruction first, such as
+Serena's `initial_instructions`. Then query the current repository's graph for
+definitions, callers, references, and inheritance chains. Use text search for
+literal strings, configuration values, and files the graph does not index.
 
 ## Read before you write
 

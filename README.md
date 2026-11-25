@@ -168,18 +168,21 @@ import, a `none` run adds it in place and keeps any lines you added. The baselin
 goes ahead of the soul and the authority policy goes last.
 
 Claude setup requires Python 3. It merges a `UserPromptSubmit` command hook into
-`~/.claude/settings.json`. The hook reads this checkout's `skills/unslop/SKILL.md`
-on every prompt, so edits to that file take effect on the next prompt. This supplies
-the complete writing rules without relying on Claude to fetch them. The policy also
-requires Claude to review drafted text before sending it or passing it to a write tool.
-Supplying instructions does not guarantee that Claude follows every rule.
+`~/.claude/settings.json`. The hook prints this checkout's `skills/unslop/SKILL.md`,
+then `claude/prompt-reminders.md`, on every prompt, so edits to either file take
+effect on the next prompt. This supplies the complete writing rules, and the code
+navigation reminder Claude otherwise skips, without relying on Claude to fetch
+them. The policy also requires Claude to review drafted text before sending it or
+passing it to a write tool. Supplying instructions does not guarantee that Claude
+follows every rule.
 
 Setup preserves other settings and hooks, backs up settings before changes, and
 avoids duplicate hooks on reruns. It replaces only command hooks with the suffix
-`# agents-grimoire: unslop`. Invalid settings cause setup to fail without rewriting
-the settings file. `--only` and `--skip` control hook installation along with the
-other Claude configuration. `disconnect` leaves the unslop hook installed. To
-remove it, delete the marked command hook from `~/.claude/settings.json`.
+`# agents-grimoire: unslop`, a name kept from when the hook printed only unslop.
+Invalid settings cause setup to fail without rewriting the settings file. `--only`
+and `--skip` control hook installation along with the other Claude configuration.
+`disconnect` leaves the prompt hook installed. To remove it, delete the marked
+command hook from `~/.claude/settings.json`.
 
 Keep personal Claude rules in `~/.claude/rules/`. Claude Code loads every
 Markdown file there in every project, and setup never changes that directory, so

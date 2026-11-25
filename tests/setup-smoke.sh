@@ -40,7 +40,8 @@ grep -Fqx "@$PROJECT_ROOT/instructions/baseline.md" "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/claude/skill-loading.md" "$CLAUDE_WRAPPER"
 grep -Fqx "@$PROJECT_ROOT/instructions/authority.md" "$CLAUDE_WRAPPER"
 test -f "$PROJECT_ROOT/instructions/authority.md"
-python3 - "$FAKE_HOME/.claude/settings.json" "$PROJECT_ROOT/skills/unslop/SKILL.md" <<'PY'
+python3 - "$FAKE_HOME/.claude/settings.json" "$PROJECT_ROOT/skills/unslop/SKILL.md" \
+  "$PROJECT_ROOT/claude/prompt-reminders.md" <<'PY'
 import json
 from pathlib import Path
 import subprocess
@@ -51,7 +52,8 @@ groups = settings["hooks"]["UserPromptSubmit"]
 assert len(groups) == 1
 command = groups[0]["hooks"][0]["command"]
 result = subprocess.run(["sh", "-c", command], capture_output=True, check=True)
-assert result.stdout == Path(sys.argv[2]).read_bytes()
+assert result.stdout == Path(sys.argv[2]).read_bytes() + Path(sys.argv[3]).read_bytes()
+assert b"ToolSearch" in result.stdout
 PY
 if grep -Fq "$PROJECT_ROOT/souls/" "$CLAUDE_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Claude soul" >&2

@@ -22,14 +22,38 @@ class ClaudeHookTests(unittest.TestCase):
         self.skill = self.root / "skill ' $(touch INJECTED) `false`.md"
         self.skill.write_text("Complete unslop content\n")
 
-    def install(self, success=True):
+    def install(self, success=True, extra=()):
+        """Run the installer on the test settings with the skill and any extra files."""
         result = subprocess.run(
-            [sys.executable, str(INSTALLER), str(self.settings), str(self.skill)],
+            [
+                sys.executable,
+                str(INSTALLER),
+                str(self.settings),
+                str(self.skill),
+                *map(str, extra),
+            ],
             capture_output=True,
             text=True,
         )
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result
+
+    def test_hook_prints_every_file_in_order(self):
+        """The one managed hook prints the skill, then each reminder file after it."""
+        reminder = self.root / "reminder ' $(touch INJECTED).md"
+        reminder.write_text("Use the code graph\n")
+        self.install(extra=[reminder])
+        groups = json.loads(self.settings.read_text())["hooks"]["UserPromptSubmit"]
+        self.assertEqual(len(groups), 1)
+        result = subprocess.run(
+            ["sh", "-c", groups[0]["hooks"][0]["command"]],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout, "Complete unslop content\nUse the code graph\n")
+        self.assertFalse((self.root / "INJECTED").exists())
 
     def test_create_execute_and_reread(self):
         self.install()

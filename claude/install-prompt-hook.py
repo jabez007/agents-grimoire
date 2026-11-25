@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Merge the repository's per-prompt hook into Claude settings, preserving other hooks.
 
-The hook prints the unslop skill on every prompt.
+The hook prints the unslop skill, then each reminder file, on every prompt.
 """
 
 import json
@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 # Installed settings on every machine carry this suffix, so it keeps the name
-# it had before the installer was renamed. Renaming it would orphan those hooks.
+# it had when the hook printed only unslop. Renaming it would orphan those hooks.
 MARKER = " # agents-grimoire: unslop"
 
 
@@ -88,13 +88,15 @@ def write_settings(settings_path, original, settings):
             os.unlink(temporary)
 
 
-def install(settings_path, skill_path):
-    """Write one managed UserPromptSubmit hook that prints the skill file."""
+def install(settings_path, prompt_paths):
+    """Write one managed UserPromptSubmit hook that prints every file in prompt_paths, in order."""
     # Update a linked settings file's target, preserving the user's symlink.
     settings_path = settings_path.resolve()
-    skill_path = skill_path.resolve(strict=True)
+    prompt_paths = [path.resolve(strict=True) for path in prompt_paths]
     original, settings = read_settings(settings_path)
-    command = "cat " + shlex.quote(str(skill_path)) + MARKER
+    command = (
+        "cat " + " ".join(shlex.quote(str(path)) for path in prompt_paths) + MARKER
+    )
     merge_prompt_hook(settings, command)
     if original and original.strip() and json.loads(original) == settings:
         print(f"  Prompt hook already configured: {settings_path}")
@@ -105,6 +107,10 @@ def install(settings_path, skill_path):
 
 if __name__ == "__main__":
     try:
-        install(Path(sys.argv[1]), Path(sys.argv[2]))
+        if len(sys.argv) < 3:
+            raise ValueError(
+                "usage: install-prompt-hook.py SETTINGS SKILL [REMINDER...]"
+            )
+        install(Path(sys.argv[1]), [Path(argument) for argument in sys.argv[2:]])
     except (OSError, ValueError) as error:
         sys.exit(f"Cannot configure Claude prompt hook: {error}")

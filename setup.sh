@@ -1695,8 +1695,11 @@ fi
 if cli_enabled claude && command -v claude &>/dev/null; then
   echo "Configuring Claude Code..."
 
+  # Claude reads the baseline's code navigation rule and still greps, so
+  # every prompt repeats it after unslop.
   python3 "$PROJECT_ROOT/claude/install-prompt-hook.py" \
-    "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md"
+    "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md" \
+    "$PROJECT_ROOT/claude/prompt-reminders.md"
 
   # 5.3.1 Link Skills to ~/.claude/skills
   if [ -d "$SKILLS_DIR" ]; then

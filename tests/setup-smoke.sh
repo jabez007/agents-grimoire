@@ -154,6 +154,57 @@ grep -Fqx 'personal notes' "$RETIRED_AGENT/.notes"
 test "$(readlink "$RETIRED_AGENT/personal-link")" = "$TEST_ROOT/unrelated-missing-file"
 grep -Fq "Preserved remaining agent files for manual cleanup: $RETIRED_AGENT" "$TEST_ROOT/prune-agent.out"
 
+# Setup removes the retired agents it generated for every CLI, proven its own
+# by the description each one shipped with. A user's agent that reuses a
+# retired name with its own description survives.
+RETIRED_DESCRIPTION='Expert in system resilience and failure mode analysis for distributed systems.'
+RETIRED_FILES=(
+  "$FAKE_HOME/.claude/agents/chaos-specialist.md"
+  "$FAKE_HOME/.codex/agents/chaos-specialist.toml"
+  "$FAKE_HOME/.config/opencode/agents/chaos-specialist.md"
+  "$FAKE_HOME/.gemini/agents/chaos-specialist.md"
+)
+printf '%s\n' '---' 'name: "chaos-specialist"' "description: \"$RETIRED_DESCRIPTION\"" '---' >"${RETIRED_FILES[0]}"
+printf '%s\n' 'name = "chaos-specialist"' "description = \"$RETIRED_DESCRIPTION\"" >"${RETIRED_FILES[1]}"
+printf '%s\n' '---' "description: \"$RETIRED_DESCRIPTION\"" 'mode: subagent' '---' >"${RETIRED_FILES[2]}"
+printf '%s\n' '---' 'name: chaos-specialist' "description: $RETIRED_DESCRIPTION" '---' >"${RETIRED_FILES[3]}"
+RETIRED_AGY_AGENT="$FAKE_HOME/.gemini/antigravity/agents/chaos-specialist"
+mkdir -p "$RETIRED_AGY_AGENT"
+printf '{"name": "chaos-specialist", "description": "%s"}\n' "$RETIRED_DESCRIPTION" >"$RETIRED_AGY_AGENT/agent.json"
+ln -s "$PROJECT_ROOT/agents/chaos-specialist.md" "$RETIRED_AGY_AGENT/chaos-specialist.md"
+USER_AGENT="$FAKE_HOME/.claude/agents/api-guardian.md"
+printf '%s\n' '---' 'name: api-guardian' 'description: My own API agent.' '---' >"$USER_AGENT"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" none >"$TEST_ROOT/retired-agents.out" 2>&1
+for retired_file in "${RETIRED_FILES[@]}"; do
+  test ! -e "$retired_file" || {
+    echo "setup smoke test failed: retired agent kept: $retired_file" >&2
+    exit 1
+  }
+  grep -Fq "pruned (retired agent): $retired_file" "$TEST_ROOT/retired-agents.out"
+done
+test ! -e "$RETIRED_AGY_AGENT"
+grep -Fqx 'description: My own API agent.' "$USER_AGENT"
+rm -f "$USER_AGENT"
+
+# Every agent deleted from agents/ needs a RETIRED_AGENTS entry, or its
+# generated copies outlive it. The personalities that moved to souls/ had no
+# description and were never installed as agents, so they need none.
+if git -C "$PROJECT_ROOT" rev-parse --verify -q HEAD >/dev/null; then
+  while IFS= read -r deleted_agent; do
+    [ ! -e "$PROJECT_ROOT/$deleted_agent" ] || continue
+    deleting_commit="$(git -C "$PROJECT_ROOT" log -1 --format=%H -- "$deleted_agent")"
+    deleted_description="$(git -C "$PROJECT_ROOT" show "$deleting_commit^:$deleted_agent" |
+      sed -n 's/^description: //p' | head -1)"
+    [ -n "$deleted_description" ] || continue
+    retired_entry="$(basename "$deleted_agent" .md)|$deleted_description"
+    grep -Fq "\"$retired_entry\"" "$PROJECT_ROOT/setup.sh" || {
+      echo "setup smoke test failed: RETIRED_AGENTS lacks $retired_entry" >&2
+      exit 1
+    }
+  done < <(git -C "$PROJECT_ROOT" log --no-renames --diff-filter=D --name-only --format= HEAD -- 'agents/*.md' | sort -u)
+fi
+
 # Cleanup must honor both --only and --skip, including Antigravity's alias.
 # Unselected stale links must survive. ~/.gemini/skills belongs to Gemini
 # alone, so only a Gemini run prunes it.

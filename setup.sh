@@ -422,6 +422,43 @@ prune_project_links() {
   return 0
 }
 
+# Agents this repository once installed and has since deleted from agents/,
+# as name|description. Add an entry whenever you delete an agent.
+#
+# Setup writes agents as plain files, which look the same as agents the user
+# wrote by hand, so prune_project_links cannot see them. A file counts as ours
+# only when it has a retired agent's name and still carries the description
+# that agent shipped with. A user's own file under the same name is kept.
+RETIRED_AGENTS=(
+  "api-guardian|Expert in API design, contracts, and resilience. Specializes in REST, gRPC, and GraphQL with a focus on contract-first development."
+  "chaos-specialist|Expert in system resilience and failure mode analysis for distributed systems."
+  "platform-nomad|Expert in cloud-agnostic infrastructure using Docker, Kubernetes, and Terraform. Specializes in avoiding vendor lock-in and ensuring system portability."
+  "portability-architect|Expert in cloud-agnostic infrastructure using Docker, Kubernetes, and Terraform. Specializes in avoiding vendor lock-in and ensuring system portability."
+)
+
+# Remove retired agents that setup generated into one CLI's agent directory.
+# $2 is the path after the agent name: '.md', '.toml', or '/agent.json' for
+# Antigravity's per-agent directories. No retired description contains a
+# quote or backslash, so every CLI's escaping leaves it unchanged and a
+# fixed-string match finds it.
+prune_retired_agents() {
+  local dir="$1" suffix="$2" entry name description path
+
+  [ -d "$dir" ] || return 0
+
+  for entry in "${RETIRED_AGENTS[@]}"; do
+    name="${entry%%|*}"
+    description="${entry#*|}"
+    path="$dir/$name$suffix"
+
+    [ -f "$path" ] && [ ! -L "$path" ] || continue
+    grep -Fq -- "$description" "$path" || continue
+    rm -f "$path" && echo "    pruned (retired agent): $path"
+  done
+
+  return 0
+}
+
 # ln treats an existing real directory as a container, creating a nested link
 # instead of installing the skill. Preserve all non-symlink destinations and
 # report the collision; existing symlinks can still be refreshed normally.
@@ -2015,38 +2052,45 @@ fi
 # Runs after linking, so anything still pointing into this repository without a
 # matching source is genuinely stale rather than not-yet-created.
 #
-# Note: only symlinked artifacts are pruned. Agents and commands that are
-# generated (Claude, Codex, OpenCode, Gemini) are written as plain files, which
-# are indistinguishable from ones the user wrote by hand, so removing a source
-# still leaves those behind for manual cleanup.
+# Generated agents and commands (Claude, Codex, OpenCode, Gemini) are plain
+# files that look the same as ones the user wrote by hand. Setup removes only
+# the agents listed in RETIRED_AGENTS, and leaves other generated files for
+# manual cleanup.
 if [ "$LINKED_ANY" = true ]; then
   echo "Pruning stale links from previous runs..."
 
   # Use the same selection and availability checks as installation.
   if cli_enabled claude && command -v claude &>/dev/null; then
     prune_project_links "$HOME/.claude/skills"
+    prune_retired_agents "$HOME/.claude/agents" .md
   fi
   if cli_enabled codex && command -v codex &>/dev/null; then
     prune_project_links "$HOME/.agents/skills"
+    prune_retired_agents "$HOME/.codex/agents" .toml
   fi
   if cli_enabled pi && command -v pi &>/dev/null; then
     prune_project_links "$PI_AGENT_HOME/skills"
   fi
   if cli_enabled opencode && command -v opencode &>/dev/null; then
     prune_project_links "$HOME/.config/opencode/skills"
+    prune_retired_agents "$HOME/.config/opencode/agents" .md
   fi
   if cli_enabled gemini && command -v gemini &>/dev/null; then
     prune_project_links "$HOME/.gemini/skills"
     prune_project_links "$HOME/.gemini/commands"
+    prune_retired_agents "$HOME/.gemini/agents" .md
   fi
   if cli_enabled antigravity && command -v agy &>/dev/null; then
     prune_project_links "$HOME/.gemini/antigravity/skills"
     prune_project_links "$HOME/.gemini/antigravity-cli/skills"
+    # Runs before the stale-link loop below, so that loop can then remove
+    # the emptied agent directory.
+    prune_retired_agents "$HOME/.gemini/antigravity/agents" /agent.json
   fi
 
   # Antigravity nests instruction links inside agent directories. A stale link
-  # proves ownership of that link only; preserve agent.json and any user files
-  # for manual cleanup, just like generated agents for the other CLIs.
+  # proves ownership of that link only. Keep agent.json and any user files for
+  # manual cleanup, unless prune_retired_agents above proved agent.json ours.
   AGY_PRUNE_HOME="$HOME/.gemini/antigravity/agents"
   if cli_enabled antigravity && command -v agy &>/dev/null && [ -d "$AGY_PRUNE_HOME" ]; then
     for agent_dir in "$AGY_PRUNE_HOME"/*; do

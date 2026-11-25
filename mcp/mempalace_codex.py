@@ -1,4 +1,4 @@
-"""Temporary Codex event parser for MemPalace 3.11.0.
+"""Temporary Codex event parser for MemPalace 3.12.0.
 
 Based on MemPalace PR #2233, revision 87c0f2a7dd51045b19302667932352ec9bf605ce.
 Remove this backport after an official release passes the same capture tests.

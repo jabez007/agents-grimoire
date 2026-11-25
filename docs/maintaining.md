@@ -122,9 +122,15 @@ recognized the generated registrations, and OpenCode 1.x connected to the server
 Codex also recognized all three generated hooks and required explicit trust.
 Gemini, Antigravity, and Pi have configuration-fixture coverage, without live
 client verification. These checks do not assess memory retrieval quality.
+On 2026-11-25, `tests/mempalace-native.py` passed against an installed
+`3.12.0+grimoire.1`.
 
-The temporary `3.11.0+grimoire.1` build adds Codex `item_completed` parsing while
-retaining the official miner and its source identities. `mcp/build-mempalace.py`
+The temporary `3.12.0+grimoire.1` build adds Codex `item_completed` parsing while
+retaining the official miner and its source identities. The builder renames
+upstream's `_try_codex_jsonl` to `_upstream_try_codex_jsonl` and installs a
+wrapper that tries the backport first, so upstream's `response_item` fallback
+from 3.12.0 still applies. On 2026-11-25, 149 of 153 local Codex rollouts parsed
+with the patched build and 122 with official 3.12.0. `mcp/build-mempalace.py`
 verifies the base wheel SHA-256, updates the local version and wheel records, and
 packages `mcp/mempalace_codex.py`. Its receipt records the base hash and upstream
 PR revision. No model or palace access occurs during the build.
@@ -137,10 +143,11 @@ with an official release only after those tests pass, then remove the builder
 and parser backport together. Existing MCP processes require a reconnect to load
 the new runtime.
 
-Writer locking retains upstream 3.11.0 behavior. A stdio MCP process can keep
-the palace writer lease after a mining call, including a dry run. If that lease
-blocks a CLI backfill, reconnect the idle MemPalace server before retrying the
-pending capture. This is a separate upstream follow-up from parser compatibility.
+Under 3.11.0, a stdio MCP process could keep the palace writer lease after a
+mining call, including a dry run. The 3.12.0 release notes say stdio servers now
+release the lease after each mutating call (#2769, #2909). If a CLI backfill
+still reports the lease held, reconnect the idle MemPalace server before
+retrying the pending capture.
 
 ## Pilot fixtures
 

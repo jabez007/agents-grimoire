@@ -42,7 +42,7 @@ class SetupTests(Fixture):
         super().setUp()
         (self.bin / "python3").unlink()
         self.stub("python3", f'''case "$1" in
- */mcp/build-mempalace.py) printf '%s\\n' '/fixture/mempalace-3.11.0+grimoire.1-py3-none-any.whl'; exit 0 ;;
+ */mcp/build-mempalace.py) printf '%s\\n' '/fixture/mempalace-3.12.0+grimoire.1-py3-none-any.whl'; exit 0 ;;
 esac
 exec {shlex.quote(sys.executable)} "$@"''')
         self.stub("opencode")
@@ -51,7 +51,7 @@ exec {shlex.quote(sys.executable)} "$@"''')
 printf '%s\n' "$*" >>"$INSTALL_LOG"
 [ "${MEM_INSTALL_FAIL:-0}" = 0 ] || exit 1
 mkdir -p "$UV_TOOL_BIN_DIR"
-printf '%s\n' '#!/bin/sh' 'test "$1" = --version || exit 99' "echo MemPalace ${MEM_VERSION:-3.11.0+grimoire.1}" >"$UV_TOOL_BIN_DIR/mempalace"
+printf '%s\n' '#!/bin/sh' 'test "$1" = --version || exit 99' "echo MemPalace ${MEM_VERSION:-3.12.0+grimoire.1}" >"$UV_TOOL_BIN_DIR/mempalace"
 chmod +x "$UV_TOOL_BIN_DIR/mempalace"
 [ "${MEM_MISSING_SERVER:-0}" = 0 ] || exit 0
 printf '%s\n' '#!/bin/sh' 'echo started >>"$SERVER_LOG"' 'exit 99' >"$UV_TOOL_BIN_DIR/mempalace-mcp"
@@ -75,7 +75,7 @@ chmod +x "$UV_TOOL_BIN_DIR/mempalace-mcp"
         result = self.setup("--install-mempalace", "--only=opencode", "none")
         command = (self.root / "installs").read_text()
         self.assertIn("tool install --upgrade --python", command)
-        self.assertIn("--no-python-downloads --default-index https://pypi.org/simple /fixture/mempalace-3.11.0+grimoire.1-py3-none-any.whl", command)
+        self.assertIn("--no-python-downloads --default-index https://pypi.org/simple /fixture/mempalace-3.12.0+grimoire.1-py3-none-any.whl", command)
         self.assertIn("Add " + str(self.home / ".local/bin"), result.stdout)
         config = json.loads((self.home / ".config/opencode/opencode.json").read_text())
         self.assertNotIn("mcp", config)
@@ -104,7 +104,7 @@ chmod +x "$UV_TOOL_BIN_DIR/mempalace-mcp"
         self.assertFalse((self.home / ".mempalace").exists())
 
     def test_registration_only_uses_existing_runtime_and_selected_clients(self):
-        self.stub("mempalace", 'test "$1" = --version || exit 99\necho "MemPalace 3.11.0+grimoire.1"')
+        self.stub("mempalace", 'test "$1" = --version || exit 99\necho "MemPalace 3.12.0+grimoire.1"')
         self.stub("mempalace-mcp", 'echo started >>"$SERVER_LOG"\nexit 99')
         self.stub("codex")
         self.setup("--with-mempalace", "--only=codex", "none")
@@ -250,7 +250,7 @@ class CaptureTests(Fixture):
 import hashlib,json,os,sys,time
 from pathlib import Path
 if sys.argv[1:]==['--version']:
- print('MemPalace 3.11.0+grimoire.1');sys.exit(0)
+ print('MemPalace 3.12.0+grimoire.1');sys.exit(0)
 index=sys.argv.index('mine');source=Path(sys.argv[index+1])
 store=Path(os.environ['FAKE_STORE']);state=json.loads(store.read_text()) if store.exists() else {}
 for path in sorted(source.rglob('*.jsonl')) if source.is_dir() else [source]:

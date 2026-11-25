@@ -483,12 +483,13 @@ installed, selected clients:
 ```
 
 The flags are independent. `--install-mempalace` installs the temporary local
-build `mempalace==3.11.0+grimoire.1` in an isolated uv tool environment, with
+build `mempalace==3.12.0+grimoire.1` in an isolated uv tool environment, with
 executables in `~/.local/bin`. The builder verifies the official
-[3.11.0 wheel](https://pypi.org/project/mempalace/3.11.0/) against a pinned SHA-256
+[3.12.0 wheel](https://pypi.org/project/mempalace/3.12.0/) against a pinned SHA-256
 and backports Codex conversation parsing from
-[PR #2233](https://github.com/MemPalace/mempalace/pull/2233). This adds support for
-`item_completed` events while preserving legacy events and original source paths.
+[PR #2233](https://github.com/MemPalace/mempalace/pull/2233). The backport reads
+`item_completed` events first and falls back to the upstream parser for legacy
+and `response_item`-only rollouts. Original source paths are preserved.
 The wheel and its base are cached in
 `${XDG_CACHE_HOME:-~/.cache}/agents-grimoire/mempalace`.
 It requires
@@ -496,7 +497,7 @@ It requires
 Python, and skips installation when the expected CLI and server already exist.
 Setup reports when the directory needs to be added to `PATH`.
 
-`--with-mempalace` requires Python 3.11 or newer and MemPalace 3.11.0+grimoire.1
+`--with-mempalace` requires Python 3.11 or newer and MemPalace 3.12.0+grimoire.1
 CLI and `mempalace-mcp` in `PATH`, or the combined installation above. It registers
 an absolute executable path with `--transport stdio`. It respects `--only` and
 `--skip`, and honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `PI_CODING_AGENT_DIR`.
@@ -889,7 +890,7 @@ These opt-in checks need installed tools and are not part of `verify.sh`:
 # Without an installed gitleaks, these checks report as skipped.
 GITLEAKS_BIN=/path/to/gitleaks python3 tests/secret-scanner-smoke.py
 
-# Storage checks against an installed MemPalace 3.11.0+grimoire.1, using synthetic
+# Storage checks against an installed MemPalace 3.12.0+grimoire.1, using synthetic
 # transcripts, temporary SQLite storage, and a local fake embedding endpoint.
 python3 tests/mempalace-native.py --bin-dir ~/.local/bin
 

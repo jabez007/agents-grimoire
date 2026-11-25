@@ -150,6 +150,6 @@ def check(binary_directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin-dir", type=Path, required=True, help="Directory containing installed MemPalace 3.11.0+grimoire.1 executables")
+    parser.add_argument("--bin-dir", type=Path, required=True, help="Directory containing installed MemPalace 3.12.0+grimoire.1 executables")
     args = parser.parse_args()
     check(args.bin_dir.expanduser().absolute())

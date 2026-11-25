@@ -13,9 +13,9 @@ import tempfile
 import urllib.request
 import zipfile
 
-BASE_VERSION = "3.11.0"
-VERSION = "3.11.0+grimoire.1"
-BASE_SHA256 = "43e4c690e339b66e86a3177fe4eea15da3d9541ecbd58e671431c1e13dc1bf0c"
+BASE_VERSION = "3.12.0"
+VERSION = "3.12.0+grimoire.1"
+BASE_SHA256 = "3832534f377f3a81a324f741f90bf3c1ec277d49404608257cde1b5b0d52626f"
 BASE_URL = "https://files.pythonhosted.org/packages/"
 UPSTREAM_PR = "https://github.com/MemPalace/mempalace/pull/2233"
 UPSTREAM_REVISION = "87c0f2a7dd51045b19302667932352ec9bf605ce"
@@ -31,7 +31,11 @@ def replace_once(text, old, new):
 
 
 def patch_normalizer(source):
-    """Replace only the known parser, retaining MemPalace's transcript formatter."""
+    """Put the backport in front of upstream's Codex parser, keeping both.
+
+    Upstream's parser is renamed, not removed, so rollouts in formats only
+    upstream reads, such as response_item-only sessions, still parse.
+    """
     tree = ast.parse(source)
     node = next(
         item
@@ -39,17 +43,23 @@ def patch_normalizer(source):
         if isinstance(item, ast.FunctionDef) and item.name == "_try_codex_jsonl"
     )
     lines = source.splitlines(keepends=True)
-    replacement = '''def _try_codex_jsonl(content: str) -> Optional[str]:
-    """Read legacy and item_completed events using the temporary local backport."""
+    header = node.lineno - 1
+    lines[header] = replace_once(
+        lines[header], "def _try_codex_jsonl(", "def _upstream_try_codex_jsonl("
+    )
+    wrapper = '''
+
+def _try_codex_jsonl(content: str) -> Optional[str]:
+    """Read item_completed events with the local backport, else upstream's parser."""
     from ._grimoire_codex import codex_messages
 
     messages = codex_messages(content)
-    return _messages_to_transcript(messages) if messages else None
+    if messages:
+        return _messages_to_transcript(messages)
+    return _upstream_try_codex_jsonl(content)
 '''
     return (
-        "".join(lines[: node.lineno - 1])
-        + replacement
-        + "".join(lines[node.end_lineno :])
+        "".join(lines[: node.end_lineno]) + wrapper + "".join(lines[node.end_lineno :])
     )
 
 

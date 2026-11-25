@@ -717,7 +717,7 @@ INSTALL_MEMPALACE=false
 WITH_MEMPALACE=false
 INSTALL_TOKENECONOMIZER=false
 WITH_TOKENECONOMIZER=false
-MEMPALACE_VERSION="3.11.0+grimoire.1"
+MEMPALACE_VERSION="3.12.0+grimoire.1"
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
 # rather than echoing, so an unknown name can exit the script instead of only

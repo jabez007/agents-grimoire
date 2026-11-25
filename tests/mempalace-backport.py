@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -121,30 +122,78 @@ class ParserTests(unittest.TestCase):
         )
 
 
+# Stands in for upstream normalize.py: its Codex parser reads only the formats
+# upstream supports, here reduced to a marker for "upstream handled it".
+UPSTREAM_NORMALIZE = """from typing import Optional
+
+
+def _messages_to_transcript(messages):
+    return "backport:" + repr(messages)
+
+
+def _try_codex_jsonl(content: str) -> Optional[str]:
+    \"\"\"Upstream parser.\"\"\"
+    return "upstream" if "response_item" in content else None
+"""
+
+
 class WheelTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="grimoire-wheel-test-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.base = self.root / "base.whl"
+        version = builder.BASE_VERSION
+        info = f"mempalace-{version}.dist-info/"
         with zipfile.ZipFile(self.base, "w") as archive:
+            archive.writestr("mempalace/__init__.py", "")
+            archive.writestr("mempalace/normalize.py", UPSTREAM_NORMALIZE)
+            archive.writestr("mempalace/version.py", f'__version__ = "{version}"\n')
             archive.writestr(
-                "mempalace/normalize.py",
-                "def _try_codex_jsonl(content):\n    return None\n",
+                info + "METADATA", f"Name: mempalace\nVersion: {version}\n"
             )
-            archive.writestr("mempalace/version.py", '__version__ = "3.11.0"\n')
-            archive.writestr(
-                "mempalace-3.11.0.dist-info/METADATA",
-                "Name: mempalace\nVersion: 3.11.0\n",
-            )
-            archive.writestr(
-                "mempalace-3.11.0.dist-info/WHEEL",
-                "Wheel-Version: 1.0\nTag: py3-none-any\n",
-            )
-            archive.writestr("mempalace-3.11.0.dist-info/RECORD", "old record")
-            archive.writestr(
-                "mempalace-3.11.0.dist-info/licenses/LICENSE", "upstream license"
-            )
+            archive.writestr(info + "WHEEL", "Wheel-Version: 1.0\nTag: py3-none-any\n")
+            archive.writestr(info + "RECORD", "old record")
+            archive.writestr(info + "licenses/LICENSE", "upstream license")
+
+    def build(self):
+        digest = hashlib.sha256(self.base.read_bytes()).hexdigest()
+        with patch.object(builder, "BASE_SHA256", digest):
+            return builder.build(self.root / "out", self.base)
+
+    def parse_codex(self, wheel, content):
+        """Run the built wheel's Codex parser in a separate interpreter."""
+        installed = self.root / "installed"
+        with zipfile.ZipFile(wheel) as archive:
+            archive.extractall(installed)
+        script = (
+            "import sys; sys.path.insert(0, sys.argv[1]);"
+            "from mempalace.normalize import _try_codex_jsonl;"
+            "print(_try_codex_jsonl(sys.stdin.read()))"
+        )
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", script, str(installed)],
+            input=content,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout.strip()
+
+    def test_patched_parser_reads_item_completed_turns(self):
+        content = transcript(
+            event("UserMessage", ["Question"]), event("AgentMessage", ["Answer"])
+        )
+        self.assertEqual(
+            self.parse_codex(self.build(), content),
+            "backport:[('user', 'Question'), ('assistant', 'Answer')]",
+        )
+
+    def test_patched_parser_falls_back_to_upstream_formats(self):
+        content = transcript(
+            {"type": "response_item", "payload": {"type": "message", "role": "user"}}
+        )
+        self.assertEqual(self.parse_codex(self.build(), content), "upstream")
 
     def test_checksum_mismatch_is_rejected_before_output(self):
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):

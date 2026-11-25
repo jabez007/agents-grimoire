@@ -13,6 +13,10 @@ apply when you change code.
   commits, logs, and anything sent outside the session.
 - Post a comment, reply, or message under the user's name only after the user
   approves its text.
+- When MemPalace is connected, pass the current project's wing to every
+  search and listing. The wing is the repository root's directory name,
+  lowercased, with spaces and hyphens turned into underscores. Search another
+  wing only when the user names it.
 
 ## Work strategically
 

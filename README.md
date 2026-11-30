@@ -560,7 +560,7 @@ it. Rerun setup to retry history imports. To disconnect MemPalace,
 remove its MCP entry and the hooks marked `# agents-grimoire: mempalace` from that
 client's settings.
 
-### Human Comprehension and Oversight
+### Human comprehension and oversight
 
 Use Floorplan to explore a codebase, Archify to explain one design question,
 and Hunk to discuss changed lines with an agent in a terminal. Install any of

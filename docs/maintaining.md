@@ -156,7 +156,8 @@ and the sources in the [evaluation](human-oversight-evaluation.md). Resolve the
 release tag to its commit. Check the package layout, release notes, license
 files, and any new hooks, network requests, or dependencies. Keep the native
 Floorplan plugin version in sync with the pin so client caches can advance.
-For Hunk, verify the runtime and skill from the same release. For Archify,
+For Hunk, verify the runtime and skill from the same release. When moving the
+Hunk pin, update the version in the guide's `hunk update` command. For Archify,
 preserve applicable notices and recheck the installation-time adaptations to
 `SKILL.md` against the exact source. The installer rejects a changed layout
 before replacing an existing package. Increment `BUNDLE_FORMAT` if you change

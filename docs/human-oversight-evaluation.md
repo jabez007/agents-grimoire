@@ -102,7 +102,8 @@ third-party extensions and remote review integrations. Grimoire installs none
 of those. There was no telemetry measurement for the binary in this evaluation.
 Installing the skill directly from the pinned Git tree keeps Grimoire out of
 global package installation and platform-specific binary releases.
-[Binary requirements and update channels](https://github.com/modem-dev/hunk/blob/v0.25.0/README.md#install)
+[Binary requirements](https://github.com/modem-dev/hunk/blob/v0.25.0/README.md#install)
+· [Update channels](https://github.com/modem-dev/hunk/blob/v0.25.0/README.md#update-hunk)
 · [Update notice source](https://github.com/modem-dev/hunk/blob/v0.25.0/packages/hunk/src/core/process/updateNotice.ts)
 · [Feedback data and endpoint](https://github.com/modem-dev/hunk/blob/v0.25.0/docs/feedback-plan.md)
 

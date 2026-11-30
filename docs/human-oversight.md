@@ -1,4 +1,4 @@
-# Human Comprehension and Oversight
+# Human comprehension and oversight
 
 Use these tools to follow an implementation from architectural decisions to the
 lines that implement them. Review the changed source, test results, and
@@ -76,9 +76,13 @@ reuses a valid package when the receipt matches both the pinned commit and
 `BUNDLE_FORMAT`. A change to either requires Git to refetch and stage the
 replacement. Floorplan uses each harness's native plugin manager.
 If you already use upstream's marketplace, keep that installation or remove
-its registration yourself before switching to the pinned one. For Hunk's
-binary, use the same package manager that installed it.
-[Hunk install and update](https://github.com/modem-dev/hunk/blob/v0.25.0/README.md#install)
+its registration yourself before switching to the pinned one.
+
+For npm or default install-script installations on Hunk 0.20 or newer, update
+the binary with `hunk update 0.25.0`. For other installations or older releases,
+use the original installer or package manager to select the matching release.
+Plain `hunk update` installs the newest release, which may not match the pinned
+skill. [Update Hunk](https://github.com/modem-dev/hunk/blob/v0.25.0/README.md#update-hunk)
 
 ```sh
 ./setup.sh oversight remove all --only=claude,codex,pi,opencode

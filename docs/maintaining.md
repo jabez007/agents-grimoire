@@ -149,6 +149,26 @@ release the lease after each mutating call (#2769, #2909). If a CLI backfill
 still reports the lease held, reconnect the idle MemPalace server before
 retrying the pending capture.
 
+## Updating human oversight tools
+
+Start with the pins in [install-human-oversight.py](../plugins/install-human-oversight.py)
+and the sources in the [evaluation](human-oversight-evaluation.md). Resolve the
+release tag to its commit. Check the package layout, release notes, license
+files, and any new hooks, network requests, or dependencies. Keep the native
+Floorplan plugin version in sync with the pin so client caches can advance.
+For Hunk, verify the runtime and skill from the same release. When moving the
+Hunk pin, update the version in the guide's `hunk update` command. For Archify,
+preserve applicable notices and recheck the installation-time adaptations to
+`SKILL.md` against the exact source. The installer rejects a changed layout
+before replacing an existing package. Increment `BUNDLE_FORMAT` if you change
+the installed layout or adaptation without moving an upstream pin. A format
+change requires Git and a refetch even when the pinned commit stays the same.
+
+Run `./tests/verify.sh` and repeat the relevant [manual acceptance checks](human-oversight.md#manual-acceptance).
+Update the compatibility and evidence records with the results. Check
+Floorplan registration in a fresh profile and upgrade it in a profile that
+already holds the previous release.
+
 ## Pilot fixtures
 
 The pilot verification output is packaged under

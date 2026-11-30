@@ -560,6 +560,22 @@ it. Rerun setup to retry history imports. To disconnect MemPalace,
 remove its MCP entry and the hooks marked `# agents-grimoire: mempalace` from that
 client's settings.
 
+### Human comprehension and oversight
+
+Use Floorplan to explore a codebase, Archify to explain one design question,
+and Hunk to discuss changed lines with an agent in a terminal. Install any of
+them on demand, or install the group into selected harnesses.
+
+```bash
+./setup.sh --only=claude,codex --install-human-oversight-tools none
+```
+
+This command registers the oversight tools in isolation. Hunk's terminal binary
+is a separate prerequisite. See the [installation and workflow guide](docs/human-oversight.md)
+for individual tools, compatibility, removal, and Neovim and Lazygit examples.
+The [upstream evaluation](docs/human-oversight-evaluation.md) covers all four
+candidates, including the decision to defer Review Guide from managed setup.
+
 ### TokenEconomizer
 
 [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) observes agent
@@ -859,7 +875,7 @@ agents-grimoire/
 ├── mcp/           # Optional Serena, codebase-memory, and MemPalace installers
 ├── open-code-review/  # Global Open Code Review rules
 ├── opencode/      # OpenCode config installer
-├── plugins/       # Optional native TokenEconomizer plugin installer
+├── plugins/       # Optional TokenEconomizer and human oversight installers
 ├── security/      # Optional Gitleaks installer
 ├── shared/        # Client configuration utilities shared by setup scripts
 ├── skills/        # Skills, one directory each with a SKILL.md
@@ -895,6 +911,7 @@ reads your history. `verify.sh` runs these, and each can also run on its own:
 | `python3 tests/security-tools-smoke.py` | Gitleaks download failures, checksum and executable verification, platforms, upgrades, and repeat runs |
 | `python3 tests/mempalace-smoke.py` | MemPalace installation, configuration, capture, selection, and repeat imports |
 | `python3 tests/tokeneconomizer-smoke.py` | Pinned bundles, native plugin registration, client selection, preserved settings and hooks, and failure handling |
+| `python3 tests/human-oversight-smoke.py` | Optional tool selection, pin validation, update failures, native plugin lifecycle, and skill link preservation |
 
 These opt-in checks need installed tools and are not part of `verify.sh`:
 

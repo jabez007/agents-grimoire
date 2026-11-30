@@ -19,6 +19,7 @@
 #   setup.sh --install-codebase-memory --with-codebase-memory none # codebase-memory alone
 #   setup.sh --install-mempalace --with-mempalace none # install and enable MemPalace
 #   setup.sh --install-tokeneconomizer --with-tokeneconomizer none # install and enable TokenEconomizer
+#   setup.sh oversight install all --only=codex # add optional human oversight tools
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
 # --only and --skip accept comma-separated lists and cannot be combined.
@@ -718,6 +719,15 @@ WITH_MEMPALACE=false
 INSTALL_TOKENECONOMIZER=false
 WITH_TOKENECONOMIZER=false
 MEMPALACE_VERSION="3.12.0+grimoire.1"
+OVERSIGHT_ARGS=()
+if [ "${1-}" = oversight ]; then
+  if [ "$#" -lt 3 ]; then
+    echo "Usage: setup.sh oversight {fetch|install|remove} {all|floorplan,hunk,archify} [--only=CLIS | --skip=CLIS]" >&2
+    exit 2
+  fi
+  OVERSIGHT_ARGS=("$2" "$3")
+  shift 3
+fi
 
 # Populates CLI_LIST_RESULT from a comma-separated list. Assigns to a global
 # rather than echoing, so an unknown name can exit the script instead of only
@@ -745,6 +755,12 @@ parse_cli_list() {
 
 POSITIONAL_ARGS=()
 while [ $# -gt 0 ]; do
+  if [ "${#OVERSIGHT_ARGS[@]}" -gt 0 ]; then
+    case "$1" in
+      --only | --only=* | --skip | --skip=*) ;;
+      *) echo "Error: oversight accepts only --only or --skip after the tool list." >&2; exit 2 ;;
+    esac
+  fi
   case "$1" in
   --only=*)
     parse_cli_list "${1#*=}"
@@ -888,6 +904,28 @@ for_selected_client() {
     "$callback" "$selected_cli"
   done
 }
+
+if [ "${#OVERSIGHT_ARGS[@]}" -gt 0 ]; then
+  oversight_clients=()
+  select_oversight_client() { oversight_clients+=(--client "$1"); }
+  if [ "${OVERSIGHT_ARGS[0]}" = remove ]; then
+    # Skill links can be removed after the harness binary has been uninstalled.
+    for oversight_client in codex gemini claude antigravity opencode pi; do
+      if cli_enabled "$oversight_client"; then
+        select_oversight_client "$oversight_client"
+      fi
+    done
+  elif [ "${OVERSIGHT_ARGS[0]}" = install ]; then
+    for_selected_client select_oversight_client
+  fi
+  if ! command -v python3 &>/dev/null ||
+    ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+    echo "Error: oversight setup requires Python 3.10 or newer." >&2
+    exit 1
+  fi
+  exec python3 "$PROJECT_ROOT/plugins/install-human-oversight.py" \
+    "${OVERSIGHT_ARGS[@]}" ${oversight_clients[@]+"${oversight_clients[@]}"}
+fi
 
 note_selected_cli_found() {
   SELECTED_CLI_FOUND=true

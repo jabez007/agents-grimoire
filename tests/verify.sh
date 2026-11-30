@@ -22,5 +22,6 @@ python3 "$PROJECT_ROOT/tests/security-tools-smoke.py"
 python3 "$PROJECT_ROOT/tests/mempalace-smoke.py"
 python3 "$PROJECT_ROOT/tests/mempalace-backport.py"
 python3 "$PROJECT_ROOT/tests/tokeneconomizer-smoke.py"
+python3 "$PROJECT_ROOT/tests/human-oversight-smoke.py"
 
 echo "verification: passed"

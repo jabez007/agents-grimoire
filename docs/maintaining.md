@@ -160,7 +160,8 @@ For Hunk, verify the runtime and skill from the same release. For Archify,
 preserve applicable notices and recheck the installation-time adaptations to
 `SKILL.md` against the exact source. The installer rejects a changed layout
 before replacing an existing package. Increment `BUNDLE_FORMAT` if you change
-the installed layout or adaptation without moving an upstream pin.
+the installed layout or adaptation without moving an upstream pin. A format
+change requires Git and a refetch even when the pinned commit stays the same.
 
 Run `./tests/verify.sh` and repeat the relevant [manual acceptance checks](human-oversight.md#manual-acceptance).
 Update the compatibility and evidence records with the results. Check

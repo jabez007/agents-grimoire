@@ -22,7 +22,8 @@ you choose to capture a lasting decision.
 ## Install, update, and remove
 
 Run these commands from the Agents-Grimoire checkout on Linux or macOS with
-Python 3.10 or newer. Git is required on the first fetch and when a pin changes.
+Python 3.10 or newer. Git is required on the first fetch and whenever the
+upstream pin or the installer's `BUNDLE_FORMAT` changes.
 The commands use the same `--only` and `--skip` harness names as ordinary setup.
 
 ```sh
@@ -36,23 +37,30 @@ Both install forms fetch and register the selected tools. The group flag
 selects Floorplan, Hunk's review skill, and Archify. It accepts optional `none`.
 Run ordinary setup and its other tool flags in a separate command. Installation
 skips unsupported registrations and requires at least one compatible, installed
-harness. `fetch` makes the pinned packages available for standalone use. Restart
-Claude Code, Codex, or OpenCode after installation. Run `/reload` in Pi. Setup
-preserves existing skill files and links at the destination and reports conflicts.
+harness. Use `fetch` to download packages for standalone use. It writes only to
+managed package storage. Restart Claude Code, Codex, or OpenCode after
+installation. Run `/reload` in Pi. Setup preserves existing skill files and
+links at the destination and reports conflicts.
 
-| Harness | Floorplan | Hunk | Archify |
+| Harness | Floorplan | Where setup registers Hunk and Archify | Shared skill discovery |
 | --- | --- | --- | --- |
-| Claude Code | Native user plugin | Standard skill | Standard skill |
-| Codex | Native user plugin | Standard skill | Standard skill |
-| Pi | Standalone or switch harness | Standard skill | Standard skill |
-| OpenCode 1.x | Standalone or switch harness | Standard skill | Standard skill |
-| Gemini CLI, Antigravity | Standalone or switch harness | Run Hunk separately, or ask an agent with shell access to read `hunk skill show` | Standalone CLI |
-| Any shell | Node scripts and workflow specification | External `hunk` binary | Node CLI |
+| Claude Code | Native user plugin | `~/.claude/skills/` or `$CLAUDE_CONFIG_DIR/skills/` | Outside this validation |
+| Codex | Native user plugin | `~/.agents/skills/` | Reads the shared links it creates |
+| Pi | Standalone or switch harness | `~/.pi/agent/skills/` or `$PI_CODING_AGENT_DIR/skills/` | Upstream documents `~/.agents/skills/` discovery |
+| OpenCode 1.x | Standalone or switch harness | `~/.config/opencode/skills/` | Discovers both skills from `~/.agents/skills/` |
+| Gemini CLI | Standalone or switch harness | No direct registration | Discovers both skills from `~/.agents/skills/` |
+| Antigravity | Standalone or switch harness | No direct registration | Outside this validation |
 
-Claude Code and Codex native registration was tested with 2.1.332 and 0.172.0.
-OpenCode 1.19.3 listed both installed skills in `opencode debug skill`. Pi routing
-was tested with a stub. The table describes registration and invocation paths. See the
-[evaluation](human-oversight-evaluation.md) for execution coverage.
+`--only` and `--skip` select which registrations setup writes. Other harnesses
+may discover the same links when they read a shared directory. For example, a
+Codex-only install can make Hunk and Archify visible in Gemini CLI. Catalog
+discovery confirms visibility. The [evaluation](human-oversight-evaluation.md#validation-record)
+records which workflows were exercised. [Gemini skill discovery](https://geminicli.com/docs/cli/skills/)
+· [OpenCode skill discovery](https://opencode.ai/docs/skills/)
+· [Pi skill discovery](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md)
+
+From any shell, use Floorplan's Node scripts and workflow specification, Hunk's
+external `hunk` binary, or Archify's Node CLI.
 
 Floorplan and Archify need Node.js 18 or newer. Archify's normal `finalize`
 workflow also requires Chrome, Chromium, or Edge for its browser check.
@@ -64,8 +72,9 @@ Use the same Hunk release as the skill so their session commands agree.
 [Archify browser requirements](https://github.com/tt-a1i/archify/blob/v3.3.3/archify/references/delivery-contract.md#automated-browser-evidence)
 
 To update, update Agents-Grimoire and rerun the same command. The installer
-reuses the package if its commit matches the pin and stages replacements before
-swapping them in. Floorplan uses each harness's native plugin manager.
+reuses a valid package when the receipt matches both the pinned commit and
+`BUNDLE_FORMAT`. A change to either requires Git to refetch and stage the
+replacement. Floorplan uses each harness's native plugin manager.
 If you already use upstream's marketplace, keep that installation or remove
 its registration yourself before switching to the pinned one. For Hunk's
 binary, use the same package manager that installed it.
@@ -76,12 +85,15 @@ binary, use the same package manager that installed it.
 ```
 
 Removal deregisters the selected profiles and leaves the shared packages in
-`~/.local/share/agents-grimoire/oversight/`. Once all profiles are deregistered,
-you can delete the relevant package directory there. Remove the Hunk binary
-through its package manager or delete the standalone distribution from where
-you extracted it. Projects and generated review artifacts have their own
-lifecycles. Oversight setup runs independently of ordinary setup. It installs
-no hooks, starts no services, and touches no Git pager or editor configuration.
+`~/.local/share/agents-grimoire/oversight/`. Selecting Codex removes its managed
+links from `~/.agents/skills/`, so every harness loses discovery through those
+links after it reloads or restarts. Separately registered links remain available.
+Once all profiles are deregistered, you can delete the package directory there.
+Remove the Hunk binary through its package manager or delete the standalone
+distribution from where you extracted it. Projects and generated review
+artifacts have their own lifecycles. Oversight setup runs independently of
+ordinary setup. It installs no hooks, starts no services, and touches no Git
+pager or editor configuration.
 
 ## Use the tools before implementation
 

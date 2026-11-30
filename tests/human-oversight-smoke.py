@@ -14,6 +14,46 @@ SPEC = importlib.util.spec_from_file_location("install_human_oversight", INSTALL
 OVERSIGHT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(OVERSIGHT)
 
+ARCHIFY_SOURCE = """\
+---
+name: archify
+description: {description}
+license: Apache-2.0
+metadata:
+  version: "3.3"
+  author: tt-a1i
+---
+
+# Archify
+
+Run commands from your working directory. Use a folder `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` there (local time, chosen once).
+
+Read [the evidence guide](references/repository-authoring.md).
+"""
+
+ARCHIFY_INSTALLED = """\
+---
+name: archify
+description: "Create interactive diagrams and explainers, or inspect repository architecture. Use only when the user requests one of these outcomes."
+license: Apache-2.0
+metadata:
+  version: "3.3"
+  author: tt-a1i
+---
+
+# Archify
+
+Agents-Grimoire adjusts this skill's invocation and output defaults.
+
+[archify explainer: on-demand]
+
+Run Archify when the user requests its output.
+
+Run generation commands from the artifact directory. Pass the reviewed worktree root to commands that verify source evidence. Use a private directory outside the checkout (`mktemp -d`).
+
+Read [the evidence guide](references/repository-authoring.md).
+"""
+
 STUB = r"""
 import json
 import os
@@ -103,12 +143,7 @@ class Setup(unittest.TestCase):
             (source / (tool.source_skill or tool.skill)).mkdir(parents=True)
             skill = source / (tool.source_skill or tool.skill) / "SKILL.md"
             if tool.skill == "archify":
-                skill.write_text(
-                    '---\nname: archify\ndescription: "Example skill"\n---\n\n'
-                    "# Archify\n\nRun commands from your working directory. Use a "
-                    "folder `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` there "
-                    "(local time, chosen once).\n"
-                )
+                skill.write_text(ARCHIFY_SOURCE.format(description='"Example skill"'))
             else:
                 skill.write_text("# Upstream")
             for file in (*tool.required, *tool.files):
@@ -240,6 +275,65 @@ class Setup(unittest.TestCase):
         self.setup("fetch", "archify")
         self.assertIn("Git is required", self.setup("fetch", "hunk", expected=1))
 
+    def test_fetch_never_registers_clients(self):
+        configs = {
+            Path(self.env["CODEX_HOME"]) / "config.toml": 'model = "personal"\n',
+            Path(self.env["CLAUDE_CONFIG_DIR"])
+            / "settings.json": '{"theme": "dark"}\n',
+            self.home / ".config/opencode/opencode.json": '{"theme": "dark"}\n',
+        }
+        for path, contents in configs.items():
+            path.parent.mkdir(parents=True)
+            path.write_text(contents)
+        before = sorted(self.home.rglob("*"))
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(INSTALLER),
+                "fetch",
+                "all",
+                "--client",
+                "codex",
+                "--client",
+                "claude",
+            ],
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("fetch does not accept --client", result.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(sorted(self.home.rglob("*")), before)
+
+        self.setup("fetch", "all")
+        self.assertEqual({row[0] for row in self.calls()}, {"git"})
+        self.assertEqual(
+            sorted(
+                path
+                for path in self.home.rglob("*")
+                if not path.is_relative_to(self.home / ".local")
+            ),
+            before,
+        )
+        for path, contents in configs.items():
+            self.assertEqual(path.read_text(), contents)
+
+    def test_archify_transforms_single_and_multiline_descriptions(self):
+        skill = self.root / "SKILL.md"
+        descriptions = (
+            '"Create interactive diagrams as standalone HTML."',
+            '"Create interactive diagrams as standalone HTML.\n'
+            '  Inspect \\"source evidence\\" for code-backed diagrams.\n'
+            '  Use a one-page explainer for a process or design."',
+        )
+        for description in descriptions:
+            with self.subTest(description=description):
+                skill.write_text(ARCHIFY_SOURCE.format(description=description))
+                OVERSIGHT.configure_archify(skill)
+                self.assertEqual(skill.read_text(), ARCHIFY_INSTALLED)
+
     def test_skip_and_cleanup_after_harness_removal(self):
         self.setup("install", "hunk", "--skip=claude,codex,pi")
         link = self.home / ".config/opencode/skills/hunk-review"
@@ -268,7 +362,12 @@ class Setup(unittest.TestCase):
         old = json.loads(marker.read_text()) | {"format": 0}
         marker.write_text(json.dumps(old))
         skill = self.sources / "archify/archify/SKILL.md"
-        skill.write_text("# New upstream layout\n")
+        skill.write_text(
+            skill.read_text().replace(
+                "Run commands from your working directory.",
+                "New upstream instructions.",
+            )
+        )
         output = self.setup("fetch", "archify", expected=1)
         self.assertIn("Review local defaults against the new pin", output)
         self.assertEqual(json.loads(marker.read_text()), old)

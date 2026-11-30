@@ -106,17 +106,23 @@ def copy_upstream(source, destination):
 def configure_archify(skill):
     """Apply the installed skill's explicit-use and local-output defaults."""
     text = skill.read_text(encoding="utf-8")
-    description = re.search(r'^description: "[^\n]+"$', text, flags=re.MULTILINE)
     layout_changed = (
         "Archify skill layout changed. Review local defaults against the new pin."
     )
-    if not description:
+    header, delimiter, body = text.removeprefix("---\n").partition("\n---\n")
+    if not text.startswith("---\n") or not delimiter:
+        raise ValueError(layout_changed)
+    # A YAML double-quoted value can wrap across lines and contain escaped quotes.
+    header, count = re.subn(
+        r'^description:[ \t]*"(?:[^"\\]|\\[\s\S])*"[ \t]*$',
+        'description: "Create interactive diagrams and explainers, or inspect repository '
+        'architecture. Use only when the user requests one of these outcomes."',
+        header,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
         raise ValueError(layout_changed)
     replacements = {
-        description[0]: (
-            'description: "Create interactive diagrams and explainers, or inspect repository '
-            'architecture. Use only when the user requests one of these outcomes."'
-        ),
         "Run commands from your working directory.": (
             "Run generation commands from the artifact directory. Pass the reviewed "
             "worktree root to commands that verify source evidence."
@@ -131,10 +137,10 @@ def configure_archify(skill):
         "(local time, chosen once)": "private directory outside the checkout (`mktemp -d`)",
     }
     for original, replacement in replacements.items():
-        if text.count(original) != 1:
+        if body.count(original) != 1:
             raise ValueError(layout_changed)
-        text = text.replace(original, replacement, 1)
-    skill.write_text(text, encoding="utf-8")
+        body = body.replace(original, replacement, 1)
+    skill.write_text(f"---\n{header}{delimiter}{body}", encoding="utf-8")
 
 
 def checkout_bundle(stage, tool):
@@ -373,6 +379,10 @@ def main():
     parser.add_argument("tools")
     parser.add_argument("--client", action="append", choices=CLIENTS, default=[])
     args = parser.parse_args()
+    if args.action == "fetch" and args.client:
+        parser.error(
+            "fetch does not accept --client. Use install to register a harness."
+        )
     names = selected_tools(parser, args.tools)
     registrations = plan_registrations(names, args.client)
     if args.action == "install" and not any(registrations.values()):

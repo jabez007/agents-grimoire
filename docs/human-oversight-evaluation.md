@@ -185,17 +185,32 @@ the original review report in either workflow.
 
 ## Validation record
 
-- **Offline installer tests.** Use stubbed Git and harnesses to cover selection,
-  matching and mismatching pins, missing Git and runtime hints, unchanged
-  configuration, updated pins, update-failure preservation, and removal.
-  The suite does not invoke models or download packages.
-- **Actual package installation.** Fetched all three pinned commits and used
-  local Git mirrors for repeatable disposable-home tests. Installed, listed,
-  repeated, and removed Floorplan with Claude Code 2.1.332 and Codex 0.172.0.
-  Upgraded both from Floorplan 0.10.0 to 0.11.0 and matched all 61 files in
-  the installed bundle against Floorplan's release checksums. OpenCode listed
-  both skills after registration. Pi routing and Gemini or Antigravity
-  exclusion use fixture routing.
+- **Offline installer tests.** Stubbed Git and harnesses cover selection,
+  revision and format changes, missing prerequisites, configuration preservation,
+  and removal. Tests compare the entire Archify skill after transforming single-line
+  and multiline frontmatter and exercise the failure path for layout drift. A
+  direct fetch with client arguments fails before writes. A regular fetch runs
+  Git and writes the packages without changing harness files or plugin state.
+- **Actual package installation.** After review, Git downloaded the pinned
+  tool packages directly from GitHub into two empty disposable homes. One used
+  individual Archify installation and the other used the Codex-only group flag.
+  Both installed Archify 3.3.3 with valid YAML, preserved upstream metadata,
+  and the on-demand and private-output defaults.
+- **Archify pin verification.** GitHub's file API and the local Git object both
+  returned blob `fe65809c03a37e43d9c635ddb046fbfb60a7afb4`, with a one-line
+  description. A clean installation with the original PR head `7a1540f90`
+  reproduced the earlier successful test. Both installers produced identical
+  skill bytes for the pin. The three-line fixture reproduced the matcher's
+  failure before the fix. [Pinned Archify skill](https://github.com/tt-a1i/archify/blob/2e11f96b56e28ac7061cc82b4f9f7ba38bcbba4d/archify/SKILL.md)
+- **Native registration.** Earlier disposable-home tests used real upstream
+  packages from local Git mirrors. In Claude Code 2.1.332 and Codex 0.172.0,
+  installed, listed, upgraded, and removed Floorplan. The upgrade went from
+  0.10.0 to 0.11.0. All 61 files matched the release checksums. The fresh
+  group install also listed Floorplan 0.11.0 as enabled in Codex.
+- **Discovery.** Gemini CLI 0.45.1 and OpenCode 1.19.3 listed Hunk and Archify
+  through `~/.agents/skills/` after the Codex-only install. Removing the Codex
+  links removed shared discovery for both. The separate OpenCode Archify link
+  remained visible. Pi routing and Antigravity exclusion have fixture coverage.
 - **Floorplan.** Scanned a clean Agents-Grimoire checkout and a linked Python
   and JavaScript fixture worktree using unattended JSON. Built an ignored HTML
   map with hand-authored fixture architecture. Verified the map's worktree
@@ -206,11 +221,11 @@ the original review report in either workflow.
   retrieved it through the CLI, and replied. A second session loaded an
   external JSON sidecar and returned its author and line range. Selecting the
   primary checkout did not match the linked worktree's session.
-- **Archify.** Ran `doctor` from the installed skill and passed the validation,
-  delivery, artifact, and Chrome gates on the upstream sequence example and a
-  source-linked tree. The receipt verified three committed ranges in the test
-  worktree. The renderer child process needed execution outside the session
-  sandbox.
+- **Archify.** Ran `doctor` and passed the validation, delivery, artifact, and
+  Chrome gates on the upstream sequence example using the fresh individual
+  installation. An earlier source-linked tree verified three committed ranges
+  in a test worktree. The renderer child process needed execution outside the
+  session sandbox.
 - **Review Guide.** Built and inspected a Markdown guide with a source anchor
   and a real committed patch from the fixture worktree. The documented
   [manual acceptance](human-oversight.md#manual-acceptance) includes the reader

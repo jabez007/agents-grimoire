@@ -567,7 +567,7 @@ and Hunk to discuss changed lines with an agent in a terminal. Install any of
 them on demand, or install the group into selected harnesses.
 
 ```bash
-./setup.sh oversight install all --only=claude,codex
+./setup.sh --only=claude,codex --install-human-oversight-tools none
 ```
 
 This command registers the oversight tools in isolation. Hunk's terminal binary

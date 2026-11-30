@@ -28,16 +28,17 @@ The commands use the same `--only` and `--skip` harness names as ordinary setup.
 ```sh
 ./setup.sh oversight install floorplan --only=codex
 ./setup.sh oversight install hunk,archify --only=pi,opencode
-./setup.sh oversight install all --only=claude,codex
+./setup.sh --only=claude,codex --install-human-oversight-tools none
 ./setup.sh oversight fetch floorplan,archify
 ```
 
-`install` fetches and registers the selected tools. `all` selects Floorplan,
-Hunk's review skill, and Archify. It skips unsupported registrations and
-requires at least one compatible, installed harness. `fetch` makes the pinned
-packages available for standalone use. Restart Claude Code, Codex, or OpenCode
-after installation. Run `/reload` in Pi. Setup preserves existing skill files
-and links at the destination and reports conflicts.
+Both install forms fetch and register the selected tools. The group flag
+selects Floorplan, Hunk's review skill, and Archify. It accepts optional `none`.
+Run ordinary setup and its other tool flags in a separate command. Installation
+skips unsupported registrations and requires at least one compatible, installed
+harness. `fetch` makes the pinned packages available for standalone use. Restart
+Claude Code, Codex, or OpenCode after installation. Run `/reload` in Pi. Setup
+preserves existing skill files and links at the destination and reports conflicts.
 
 | Harness | Floorplan | Hunk | Archify |
 | --- | --- | --- | --- |

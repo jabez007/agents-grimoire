@@ -19,7 +19,7 @@
 #   setup.sh --install-codebase-memory --with-codebase-memory none # codebase-memory alone
 #   setup.sh --install-mempalace --with-mempalace none # install and enable MemPalace
 #   setup.sh --install-tokeneconomizer --with-tokeneconomizer none # install and enable TokenEconomizer
-#   setup.sh oversight install all --only=codex # add optional human oversight tools
+#   setup.sh --only=codex --install-human-oversight-tools none # add optional human oversight tools
 #
 # CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
 # --only and --skip accept comma-separated lists and cannot be combined.
@@ -38,6 +38,7 @@
 # --with-mempalace registers it and enables supported hooks and transcript import.
 # --install-tokeneconomizer builds a pinned self-contained plugin bundle.
 # --with-tokeneconomizer registers it for selected Claude Code and Codex clients.
+# --install-human-oversight-tools installs the oversight group in isolation.
 #
 # Without a terminal (CI, redirected stdin) the script never prompts and the
 # personality is left unchanged. Pass the personality positionally to configure
@@ -718,6 +719,8 @@ INSTALL_MEMPALACE=false
 WITH_MEMPALACE=false
 INSTALL_TOKENECONOMIZER=false
 WITH_TOKENECONOMIZER=false
+INSTALL_HUMAN_OVERSIGHT_TOOLS=false
+ORDINARY_SETUP_OPTION=false
 MEMPALACE_VERSION="3.12.0+grimoire.1"
 OVERSIGHT_ARGS=()
 if [ "${1-}" = oversight ]; then
@@ -761,6 +764,10 @@ while [ $# -gt 0 ]; do
       *) echo "Error: oversight accepts only --only or --skip after the tool list." >&2; exit 2 ;;
     esac
   fi
+  case "$1" in
+    --only | --only=* | --skip | --skip=* | --install-human-oversight-tools | --) ;;
+    --*) ORDINARY_SETUP_OPTION=true ;;
+  esac
   case "$1" in
   --only=*)
     parse_cli_list "${1#*=}"
@@ -846,6 +853,10 @@ while [ $# -gt 0 ]; do
     WITH_TOKENECONOMIZER=true
     shift
     ;;
+  --install-human-oversight-tools)
+    INSTALL_HUMAN_OVERSIGHT_TOOLS=true
+    shift
+    ;;
   --)
     shift
     while [ $# -gt 0 ]; do
@@ -872,6 +883,14 @@ if [ "${#POSITIONAL_ARGS[@]}" -gt 0 ]; then
   set -- "${POSITIONAL_ARGS[@]}"
 else
   set --
+fi
+
+if [ "$INSTALL_HUMAN_OVERSIGHT_TOOLS" = true ]; then
+  if [ "$ORDINARY_SETUP_OPTION" = true ] || [ "$#" -gt 1 ] || [ "${1-none}" != none ]; then
+    echo "Error: --install-human-oversight-tools accepts --only or --skip and optional 'none'. Run ordinary setup separately." >&2
+    exit 2
+  fi
+  OVERSIGHT_ARGS=(install all)
 fi
 
 cli_enabled() {

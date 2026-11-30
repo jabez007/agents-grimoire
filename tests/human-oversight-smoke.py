@@ -117,9 +117,12 @@ class Setup(unittest.TestCase):
                     asset.parent.mkdir(parents=True, exist_ok=True)
                     asset.write_text("fixture")
 
-    def setup(self, *args, expected=0, **env):
+    def setup(self, *args, **kwargs):
+        return self.run_setup("oversight", *args, **kwargs)
+
+    def run_setup(self, *args, expected=0, **env):
         result = subprocess.run(
-            ["/bin/bash", str(ROOT / "setup.sh"), "oversight", *args],
+            ["/bin/bash", str(ROOT / "setup.sh"), *args],
             env=self.env | env,
             text=True,
             capture_output=True,
@@ -136,7 +139,9 @@ class Setup(unittest.TestCase):
         config = Path(self.env["CODEX_HOME"]) / "config.toml"
         config.parent.mkdir()
         config.write_text('model = "personal"\n')
-        result = self.setup("install", "all", "--only=claude,codex,pi,gemini")
+        result = self.run_setup(
+            "--only=claude,codex,pi,gemini", "--install-human-oversight-tools", "none"
+        )
         self.assertIn("gemini: floorplan registration is unsupported", result)
         self.assertIn("Hunk review requires", result)
         self.assertIn("Node.js 18", result)
@@ -159,7 +164,9 @@ class Setup(unittest.TestCase):
         self.assertFalse((self.home / ".gitconfig").exists())
         self.assertEqual(config.read_text(), 'model = "personal"\n')
         call_count = len(self.calls())
-        self.setup("install", "all", "--only", "claude,codex,pi")
+        self.run_setup(
+            "--install-human-oversight-tools", "--skip", "opencode,gemini,agy"
+        )
         self.assertFalse(
             any(
                 row[0] == "git" or "add" in row or "install" in row
@@ -199,6 +206,19 @@ class Setup(unittest.TestCase):
         self.setup("install", "floorplan", "--only=pi", expected=2)
         self.setup("install", "hunk", "--only=claude", "--skip=pi", expected=1)
         self.setup("install", "hunk", "none", expected=2)
+        self.assertFalse(self.cache.exists())
+        self.assertFalse(self.log.exists())
+
+    def test_group_flag_rejects_ordinary_setup_arguments_before_writes(self):
+        flag = "--install-human-oversight-tools"
+        for args in (
+            ("--install-review-tools", flag),
+            (flag, "--with-serena"),
+            (flag, "faolan"),
+        ):
+            output = self.run_setup(*args, expected=2)
+            self.assertIn("Run ordinary setup separately", output)
+        self.run_setup(flag, "--only=claude", "--skip=pi", expected=1)
         self.assertFalse(self.cache.exists())
         self.assertFalse(self.log.exists())
 

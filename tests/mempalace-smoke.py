@@ -471,13 +471,24 @@ for path in sorted(source.rglob('*.jsonl')) if source.is_dir() else [source]:
         self.assertEqual(len(self.mines()), 2)
         self.assertFalse(list((state / "pending").glob("*.pending")))
 
-    def test_successful_exit_with_unsupported_transcript_is_not_success(self):
-        source = self.transcript("codex")
-        self.env["UNSUPPORTED_FILE"] = source.name
-        result = self.setup("codex", success=False)
-        self.assertIn("unsupported", result.stderr)
-        self.assertNotIn("PRIVATE_TRANSCRIPT_MARKER", result.stderr)
-        self.assertEqual(self.mines(), [])
+    def test_setup_skips_unsupported_transcripts_and_imports_the_rest(self):
+        # An unsupported transcript sorts first so the import must continue past it.
+        unsupported = self.transcript("codex", "a.jsonl")
+        supported = self.transcript("codex", "z.jsonl")
+        self.env["UNSUPPORTED_FILE"] = unsupported.name
+        result = self.setup("codex")
+        self.assertIn("Skipped 1 codex transcript", result.stdout)
+        self.assertNotIn("PRIVATE_TRANSCRIPT_MARKER", result.stdout + result.stderr)
+        self.assertEqual([row["source"] for row in self.mines()], [str(supported)])
+        log = self.home / ".local/state/agents-grimoire/mempalace/capture.log"
+        entries = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(
+            [(entry["status"].split(";")[0], entry["source"]) for entry in entries],
+            [("unsupported transcript", unsupported.name), ("imported", supported.name)],
+        )
+        self.env.pop("UNSUPPORTED_FILE")
+        self.setup("codex")
+        self.assertEqual([row["source"] for row in self.mines()], [str(supported), str(unsupported)])
 
     def test_unsupported_hook_stays_pending_without_logging_content(self):
         source = self.transcript("codex")

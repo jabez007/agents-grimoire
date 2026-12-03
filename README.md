@@ -543,9 +543,12 @@ for this transcript workflow. Project ingestion remains a separate choice.
 Memory stays in the configured MemPalace store, outside this repository.
 Beads and project documents keep their existing responsibilities.
 
-An unsupported Codex transcript now makes capture report a failure even when the
-upstream importer exits successfully. Hook failures leave the transcript pending
-for retry. Remove the temporary build after an official release passes the legacy
+Capture never records an unsupported transcript as imported, even when the
+upstream importer exits successfully. Setup logs each one, imports the rest, and
+reports how many it skipped. An empty or failed Codex session has no conversation
+to file, so it stays skipped. Other import failures still stop setup. Hook
+failures, unsupported transcripts included, leave the transcript pending for
+retry. Remove the temporary build after an official release passes the legacy
 and current Codex capture tests.
 
 Setup preserves existing MemPalace entries and disabled state. For Claude and

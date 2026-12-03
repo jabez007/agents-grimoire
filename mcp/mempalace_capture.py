@@ -187,6 +187,16 @@ def project_wing(source):
     return slug[:120].strip("_.'") or "sessions"
 
 
+class UnsupportedTranscript(ValueError):
+    """MemPalace's parser found no conversation it can file in this transcript.
+
+    A ValueError, so hook workers keep the transcript pending like any failed
+    import. Setup counts these and continues, because a transcript with no
+    supported conversation, such as an empty session, would otherwise block
+    every transcript after it.
+    """
+
+
 def mine(client, executable, source, target):
     arguments, environment = target
     wing = project_wing(source)
@@ -204,7 +214,7 @@ def mine(client, executable, source, target):
             "unsupported transcript; parser update required; import remains pending",
             source=source.name,
         )
-        raise ValueError(
+        raise UnsupportedTranscript(
             f"MemPalace skipped an unsupported {client} transcript; parser update required"
         )
     if result.returncode:
@@ -277,11 +287,19 @@ def setup(client, executable):
     if not sources:
         print(f"  {client}: no existing transcripts found; hooks will capture future sessions")
         return
+    unsupported = 0
     with capture_lock(wait=True):
         print(f"  Importing {len(sources)} {client} user transcripts; unchanged files are skipped. First use may download an embedding model.", flush=True)
         for source in sources:
-            mine(client, executable, source, target)
+            try:
+                mine(client, executable, source, target)
+            except UnsupportedTranscript:
+                unsupported += 1
     print(f"  Imported {client} transcript history; source files were left unchanged")
+    if unsupported:
+        noun = "transcript" if unsupported == 1 else "transcripts"
+        print(f"  Skipped {unsupported} {client} {noun} MemPalace cannot parse; "
+              f"capture.log names them, and a later setup retries them")
 
 
 def valid_transcript(client, path):

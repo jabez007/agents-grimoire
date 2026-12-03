@@ -15,6 +15,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "mcp/install-mempalace.py"
+# MemPalace's stdio server exits after 8 idle hours by default, and clients do
+# not restart it, so long-lived sessions lose memory. 0 turns that exit off.
+SERVER_ENV = {"ANONYMIZED_TELEMETRY": "false", "MEMPALACE_MCP_IDLE_HOURS": "0"}
 
 
 class Fixture(unittest.TestCase):
@@ -96,11 +99,14 @@ chmod +x "$UV_TOOL_BIN_DIR/mempalace-mcp"
             entry = json.loads((self.home / relative).read_text())[key]["mempalace"]
             if key == "mcp":
                 self.assertEqual(entry["command"], [str(self.home / ".local/bin/mempalace-mcp"), "--transport", "stdio"])
+                self.assertEqual(entry["environment"], SERVER_ENV)
             else:
                 self.assertEqual(entry["args"], ["--transport", "stdio"])
                 self.assertEqual(entry["command"], str(self.home / ".local/bin/mempalace-mcp"))
+                self.assertEqual(entry["env"], SERVER_ENV)
         codex = tomllib.loads((self.home / ".codex/config.toml").read_text())
         self.assertEqual(codex["mcp_servers"]["mempalace"]["startup_timeout_sec"], 120)
+        self.assertEqual(codex["mcp_servers"]["mempalace"]["env"], SERVER_ENV)
         self.assertFalse((self.home / ".mempalace").exists())
 
     def test_registration_only_uses_existing_runtime_and_selected_clients(self):
@@ -158,7 +164,7 @@ class ConfigTests(Fixture):
         self.configure("claude")
         entry = json.loads(target.read_text())["mcpServers"]["mempalace"]
         self.assertEqual(entry["command"], "/tools with spaces/mempalace-mcp")
-        self.assertEqual(entry["env"], {"ANONYMIZED_TELEMETRY": "false"})
+        self.assertEqual(entry["env"], SERVER_ENV)
         self.assertEqual(json.loads(target.read_text())["theme"], "mine")
         self.assertEqual(json.loads(target.read_text())["mcpServers"]["serena"], {"command": "custom"})
         self.assertTrue(path.is_symlink())

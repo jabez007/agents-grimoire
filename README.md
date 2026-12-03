@@ -499,7 +499,10 @@ Setup reports when the directory needs to be added to `PATH`.
 
 `--with-mempalace` requires Python 3.11 or newer and MemPalace 3.12.0+grimoire.1
 CLI and `mempalace-mcp` in `PATH`, or the combined installation above. It registers
-an absolute executable path with `--transport stdio`. It respects `--only` and
+an absolute executable path with `--transport stdio`. The entry sets
+`MEMPALACE_MCP_IDLE_HOURS=0`, because MemPalace otherwise exits after 8 idle hours
+and clients do not restart it. Setup preserves an existing entry, so add that
+variable by hand to entries an earlier setup wrote. It respects `--only` and
 `--skip`, and honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `PI_CODING_AGENT_DIR`.
 The OpenCode entry uses the supported 1.x configuration format. An existing
 OpenCode 2 `mcp.servers` layout is preserved and requires manual configuration.

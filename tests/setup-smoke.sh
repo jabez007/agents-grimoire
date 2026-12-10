@@ -101,6 +101,30 @@ if grep -Fq "$PROJECT_ROOT/souls/" "$OPENCODE_WRAPPER"; then
   exit 1
 fi
 
+# Manifests name what an agent may do in harness-neutral capabilities, never
+# one CLI's tool names. Setup maps each capability to every CLI's own tools, so
+# an unknown capability would silently deny tools everywhere.
+for manifest in "$PROJECT_ROOT"/agents/*.md; do
+  manifest_frontmatter="$(awk '/^---$/ { section++; next } section == 1' "$manifest")"
+  if grep -Eq '^tools:' <<<"$manifest_frontmatter"; then
+    echo "setup smoke test failed: $manifest lists CLI tools instead of capabilities" >&2
+    exit 1
+  fi
+  grep -Eq '^capabilities:[[:space:]]*$' <<<"$manifest_frontmatter" || {
+    echo "setup smoke test failed: $manifest has no capabilities list" >&2
+    exit 1
+  }
+  while IFS= read -r capability; do
+    case "$capability" in
+    shell | edit | write | web | skills | delegate | ask) ;;
+    *)
+      echo "setup smoke test failed: $manifest has unknown capability '$capability'" >&2
+      exit 1
+      ;;
+    esac
+  done < <(sed -n 's/^[[:space:]]*-[[:space:]]*//p' <<<"$manifest_frontmatter")
+done
+
 # Generated agents are denied the native tools their manifests withhold.
 grep -Fqx 'disallowedTools: Edit, NotebookEdit, Write, WebSearch, WebFetch, Skill, Agent' \
   "$FAKE_HOME/.claude/agents/paranoid-reviewer.md"

@@ -296,14 +296,27 @@ every soul's file under that.
 
 ### Agent tool restrictions
 
-Agent manifests list Gemini CLI tool names under `tools`. For Claude Code and OpenCode,
-setup denies the native equivalent of each mapped tool that a manifest leaves out.
-Claude agents get `disallowedTools`, and OpenCode agents get `permission` entries set
-to `deny`. For example, `paranoid-reviewer` lists no file-writing tools, so Claude
-denies it `Edit`, `Write`, and `NotebookEdit`, and OpenCode denies `edit`. The mapping
-is a denylist, so MCP tools and native tools with no Gemini counterpart stay available.
-A manifest without a `tools` list gets no restrictions. Shell access is mapped as a
-whole, so an agent granted `run_shell_command` can still change files through the shell.
+Agent manifests say what an agent may do under `capabilities`, in terms no single CLI
+owns. Every agent can read files. The other capabilities are:
+
+| Capability | Grants | Claude Code | OpenCode |
+| :--- | :--- | :--- | :--- |
+| `shell` | Running commands | `Bash` | `bash` |
+| `edit` | Changing existing files | `Edit`, `NotebookEdit` | `edit` |
+| `write` | Creating files | `Write` | `edit` |
+| `web` | Web search and fetch | `WebSearch`, `WebFetch` | `websearch`, `webfetch` |
+| `skills` | Loading skills | `Skill` | `skill` |
+| `delegate` | Starting subagents | `Agent` | `task` |
+| `ask` | Asking the user | `AskUserQuestion` | `question` |
+
+For Claude Code and OpenCode, setup denies the native tools of each capability a
+manifest leaves out. Claude agents get `disallowedTools`, and OpenCode agents get
+`permission` entries set to `deny`. For example, `paranoid-reviewer` has neither `edit`
+nor `write`, so Claude denies it `Edit`, `Write`, and `NotebookEdit`, and OpenCode
+denies `edit`. The mapping is a denylist, so MCP tools and native tools outside the
+table stay available. A manifest without a `capabilities` list gets no restrictions.
+Shell access is mapped as a whole, so an agent granted `shell` can still change files
+through the shell.
 
 Codex agents are generated without restrictions. Their only control is
 `sandbox_mode`, which governs shell commands as well as file edits. A read-only

@@ -566,7 +566,7 @@ extract_frontmatter_value() {
 }
 
 # Print the items of a frontmatter block list ('key:' followed by '  - item'
-# lines), one per line. Agent manifests write their tools this way.
+# lines), one per line. Agent manifests write their capabilities this way.
 extract_frontmatter_list() {
   local file="$1"
   local key="$2"
@@ -585,41 +585,44 @@ extract_frontmatter_list() {
   ' "$file"
 }
 
-# Agent manifests list Gemini CLI tool names. Each row below names a native
-# tool, then the manifest tools that grant it. A generated agent is denied a
-# native tool when its manifest has a tool list and grants none of that row's
-# manifest tools. Tools without a row, including MCP tools, stay inherited.
+# Agent manifests list what an agent may do as capabilities, which belong to
+# no CLI: shell, edit (change existing files), write (create files), web,
+# skills, delegate (start subagents) and ask (ask the user). Reading files is
+# always allowed. Each row below names a native tool, then the capabilities
+# that grant it. A generated agent is denied a native tool when its manifest
+# has a capability list and grants none of that row's capabilities. Tools
+# without a row, including MCP tools, stay inherited.
 CLAUDE_TOOL_MAP='
-Edit replace
-NotebookEdit replace
-Write write_file
-Bash run_shell_command
-WebSearch google_web_search
-WebFetch web_fetch
-Skill activate_skill
-Agent invoke_agent
-AskUserQuestion ask_user
+Edit edit
+NotebookEdit edit
+Write write
+Bash shell
+WebSearch web
+WebFetch web
+Skill skills
+Agent delegate
+AskUserQuestion ask
 '
 
 # OpenCode's edit permission also covers its write and patch tools.
 OPENCODE_PERMISSION_MAP='
-edit replace write_file
-bash run_shell_command
-websearch google_web_search
-webfetch web_fetch
-skill activate_skill
-task invoke_agent
-question ask_user
+edit edit write
+bash shell
+websearch web
+webfetch web
+skill skills
+task delegate
+question ask
 '
 
 # Print the native tools to deny an agent, one per line, using one of the maps
-# above. Prints nothing for a manifest without a tool list.
+# above. Prints nothing for a manifest without a capability list.
 denied_native_tools() {
   local agent_file="$1"
   local tool_map="$2"
   local granted native sources source
 
-  granted="$(extract_frontmatter_list "$agent_file" tools)"
+  granted="$(extract_frontmatter_list "$agent_file" capabilities)"
   [ -n "$granted" ] || return 0
 
   while read -r native sources; do

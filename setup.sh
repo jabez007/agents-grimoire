@@ -615,6 +615,41 @@ task delegate
 question ask
 '
 
+# Antigravity's agent tools list is an allow-list, so its map grants rather
+# than denies. Every agent gets the read tools. Each row names a capability,
+# then the Antigravity tools it grants. Antigravity refuses to start an agent
+# that names a tool it does not know, or two names for one tool: view_file and
+# read_file are the same tool, for example. agy 1.2.14 starts an agent with
+# every name below. The skills capability needs no row, since Antigravity
+# agents read skill files.
+ANTIGRAVITY_READ_TOOLS='read_file list_dir grep_search find_by_name'
+ANTIGRAVITY_TOOL_MAP='
+shell run_command command_status
+edit edit_file
+write write_file
+web search_web read_url_content
+delegate invoke_subagent manage_subagents
+ask ask_question
+'
+
+# Print the Antigravity tools to allow an agent, one per line. Prints nothing
+# for a manifest without a capability list, which keeps Antigravity's default.
+allowed_antigravity_tools() {
+  local agent_file="$1"
+  local granted capability tools
+
+  granted="$(extract_frontmatter_list "$agent_file" capabilities)"
+  [ -n "$granted" ] || return 0
+
+  printf '%s\n' $ANTIGRAVITY_READ_TOOLS
+  while read -r capability tools; do
+    [ -n "$capability" ] || continue
+    if grep -Fqx -- "$capability" <<<"$granted"; then
+      printf '%s\n' $tools
+    fi
+  done <<<"$ANTIGRAVITY_TOOL_MAP"
+}
+
 # Print the native tools to deny an agent, one per line, using one of the maps
 # above. Prints nothing for a manifest without a capability list.
 denied_native_tools() {
@@ -669,6 +704,21 @@ escape_yaml_double_quoted() {
 # is still valid JSON and so never surfaced as an error.
 escape_json_string() {
   sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e $'s/\t/\\\\t/g'
+}
+
+# Print the agent.json that earlier versions of setup wrote for a manifest
+# into ~/.gemini/antigravity/agents/<name>/. Pruning compares against it to
+# prove a leftover agent.json is ours.
+legacy_antigravity_agent_json() {
+  local agent_file="$1" agent_basename agent_name agent_desc
+
+  agent_basename=$(basename "$agent_file" .md)
+  agent_name=$(extract_frontmatter_value "$agent_file" "name")
+  agent_desc=$(extract_frontmatter_value "$agent_file" "description")
+  printf '{\n  "name": "%s",\n  "description": "%s",\n  "instructions": "%s"\n}\n' \
+    "$(printf '%s' "${agent_name:-$agent_basename}" | escape_json_string)" \
+    "$(printf '%s' "${agent_desc:-AI Agent specialist}" | escape_json_string)" \
+    "$(printf '%s' "$agent_basename.md" | escape_json_string)"
 }
 
 # Read one line of input into the named variable, tolerating a stdin that
@@ -1917,7 +1967,7 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
     "$HOME/.gemini/antigravity/skills"
     "$HOME/.gemini/antigravity-cli/skills"
   )
-  AGY_AGENTS_HOME="$HOME/.gemini/antigravity/agents"
+  AGY_AGENTS_HOME="$HOME/.gemini/config/agents"
 
   ## make sure skills directories exist
   for target in "${SKILL_TARGETS[@]}"; do
@@ -1931,46 +1981,35 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
     done
   fi
 
-  # Install Agents (Antigravity expects agents/{agent_name}/agent.json)
+  # Install agents as Markdown files in the global agent folder that the
+  # Antigravity CLI and app share. Antigravity rejects an agent whose tools it
+  # does not know, so the tools list holds only Antigravity names.
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: $AGY_AGENTS_HOME"
     mkdir -p "$AGY_AGENTS_HOME"
     for agent_file in "$AGENTS_DIR"/*.md; do
       if [ -f "$agent_file" ]; then
         agent_basename=$(basename "$agent_file" .md)
-        agent_dest_dir="$AGY_AGENTS_HOME/$agent_basename"
-        mkdir -p "$agent_dest_dir"
-
-        # Extract name and description from frontmatter.
-        #
-        # Uses the shared helper rather than grep: the helper is scoped to the
-        # frontmatter block, so a 'name:' line in the agent body cannot win. A
-        # grep pipeline could not supply a default either -- '|| echo' there
-        # tests the exit status of the trailing sed, which succeeds on empty
-        # input, so the fallback never fired and the value silently went empty.
         agent_name=$(extract_frontmatter_value "$agent_file" "name")
         agent_desc=$(extract_frontmatter_value "$agent_file" "description")
         agent_name=${agent_name:-$agent_basename}
         agent_desc=${agent_desc:-AI Agent specialist}
+        agent_prompt=$(normalize_agent_prompt "$agent_file" "antigravity")
+        escaped_agent_name=$(printf '%s' "$agent_name" | escape_yaml_double_quoted)
+        escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_yaml_double_quoted)
+        allowed_tools=$(allowed_antigravity_tools "$agent_file")
 
-        escaped_agent_name=$(printf '%s' "$agent_name" | escape_json_string)
-        escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_json_string)
-        # Escaped despite coming from a filename rather than frontmatter: an
-        # agent file whose name contains a quote or backslash would otherwise
-        # emit invalid JSON. Escaping also keeps the value pointing at the real
-        # file, since it decodes back to the name the link below is given.
-        escaped_agent_instructions=$(printf '%s' "$agent_basename.md" | escape_json_string)
-
-        # Generate agent.json
-        cat >"$agent_dest_dir/agent.json" <<EOF
-{
-  "name": "$escaped_agent_name",
-  "description": "$escaped_agent_desc",
-  "instructions": "$escaped_agent_instructions"
-}
-EOF
-        # Link the instructions file
-        ln -sfv "$agent_file" "$agent_dest_dir/$agent_basename.md"
+        {
+          echo "---"
+          echo "name: \"$escaped_agent_name\""
+          echo "description: \"$escaped_agent_desc\""
+          if [ -n "$allowed_tools" ]; then
+            echo "tools:"
+            printf '  - %s\n' $allowed_tools
+          fi
+          echo "---"
+          printf '%s\n' "$agent_prompt"
+        } >"$AGY_AGENTS_HOME/$agent_basename.md"
         LINKED_ANY=true
       fi
     done
@@ -2171,17 +2210,21 @@ if [ "$LINKED_ANY" = true ]; then
     # Runs before the stale-link loop below, so that loop can then remove
     # the emptied agent directory.
     prune_retired_agents "$HOME/.gemini/antigravity/agents" /agent.json
+    prune_retired_agents "$HOME/.gemini/config/agents" .md
   fi
 
-  # Antigravity nests instruction links inside agent directories. A stale link
-  # proves ownership of that link only. Keep agent.json and any user files for
-  # manual cleanup, unless prune_retired_agents above proved agent.json ours.
+  # Earlier runs wrote each Antigravity agent as agents/<name>/agent.json plus
+  # an instructions link into agents/, a layout Antigravity no longer reads.
+  # Those links are ours. An agent.json is ours when it matches what setup
+  # wrote for the current manifest, or prune_retired_agents above proved it
+  # ours. Keep anything else for manual cleanup.
   AGY_PRUNE_HOME="$HOME/.gemini/antigravity/agents"
   if cli_enabled antigravity && command -v agy &>/dev/null && [ -d "$AGY_PRUNE_HOME" ]; then
     for agent_dir in "$AGY_PRUNE_HOME"/*; do
       [ -d "$agent_dir" ] || continue
       [ ! -L "$agent_dir" ] || continue
-      agent_link="$agent_dir/$(basename "$agent_dir").md"
+      agent_basename="$(basename "$agent_dir")"
+      agent_link="$agent_dir/$agent_basename.md"
       [ -L "$agent_link" ] || continue
 
       agent_link_target="$(readlink "$agent_link")"
@@ -2190,12 +2233,15 @@ if [ "$LINKED_ANY" = true ]; then
       *) continue ;;
       esac
 
-      if [ ! -e "$agent_link" ]; then
-        rm -f "$agent_link"
-        echo "    pruned (source gone): $agent_link"
-        if ! rmdir "$agent_dir" 2>/dev/null; then
-          echo "    Preserved remaining agent files for manual cleanup: $agent_dir"
-        fi
+      rm -f "$agent_link"
+      echo "    pruned (legacy agent link): $agent_link"
+      agent_manifest="$AGENTS_DIR/$agent_basename.md"
+      if [ -f "$agent_dir/agent.json" ] && [ -f "$agent_manifest" ] &&
+        legacy_antigravity_agent_json "$agent_manifest" | cmp -s - "$agent_dir/agent.json"; then
+        rm -f "$agent_dir/agent.json"
+      fi
+      if ! rmdir "$agent_dir" 2>/dev/null; then
+        echo "    Preserved remaining agent files for manual cleanup: $agent_dir"
       fi
     done
   fi

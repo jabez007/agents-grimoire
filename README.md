@@ -105,7 +105,7 @@ Both flags take comma-separated lists and cannot be combined. The
 | :--- | :--- | :--- | :--- | :--- |
 | Gemini CLI | `~/.gemini/GEMINI.md` | Gemini skill linker | None, see [pruning](#pruning) | `~/.gemini/commands/` |
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
-| Antigravity CLI | `~/.gemini/GEMINI.md`, shared with Gemini | `~/.gemini/antigravity/skills/`, `~/.gemini/antigravity-cli/skills/` | `~/.gemini/antigravity/agents/` | None |
+| Antigravity CLI | `~/.gemini/GEMINI.md`, shared with Gemini | `~/.gemini/antigravity/skills/`, `~/.gemini/antigravity-cli/skills/` | `~/.gemini/config/agents/` | None |
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
 | Pi | `~/.pi/agent/AGENTS.md` | `~/.pi/agent/skills/` | Requires an extension | `~/.pi/agent/prompts/` |
@@ -299,15 +299,15 @@ every soul's file under that.
 Agent manifests say what an agent may do under `capabilities`, in terms no single CLI
 owns. Every agent can read files. The other capabilities are:
 
-| Capability | Grants | Claude Code | OpenCode |
-| :--- | :--- | :--- | :--- |
-| `shell` | Running commands | `Bash` | `bash` |
-| `edit` | Changing existing files | `Edit`, `NotebookEdit` | `edit` |
-| `write` | Creating files | `Write` | `edit` |
-| `web` | Web search and fetch | `WebSearch`, `WebFetch` | `websearch`, `webfetch` |
-| `skills` | Loading skills | `Skill` | `skill` |
-| `delegate` | Starting subagents | `Agent` | `task` |
-| `ask` | Asking the user | `AskUserQuestion` | `question` |
+| Capability | Grants | Claude Code | OpenCode | Antigravity |
+| :--- | :--- | :--- | :--- | :--- |
+| `shell` | Running commands | `Bash` | `bash` | `run_command`, `command_status` |
+| `edit` | Changing existing files | `Edit`, `NotebookEdit` | `edit` | `edit_file` |
+| `write` | Creating files | `Write` | `edit` | `write_file` |
+| `web` | Web search and fetch | `WebSearch`, `WebFetch` | `websearch`, `webfetch` | `search_web`, `read_url_content` |
+| `skills` | Loading skills | `Skill` | `skill` | None needed |
+| `delegate` | Starting subagents | `Agent` | `task` | `invoke_subagent`, `manage_subagents` |
+| `ask` | Asking the user | `AskUserQuestion` | `question` | `ask_question` |
 
 For Claude Code and OpenCode, setup denies the native tools of each capability a
 manifest leaves out. Claude agents get `disallowedTools`, and OpenCode agents get
@@ -321,8 +321,14 @@ through the shell.
 Codex agents are generated without restrictions. Their only control is
 `sandbox_mode`, which governs shell commands as well as file edits. A read-only
 sandbox would block the Beads and worktree commands `forge-master` runs and the
-project checks `paranoid-reviewer` runs. Antigravity's generated `agent.json`
-carries no tool fields either.
+project checks `paranoid-reviewer` runs.
+
+Antigravity's `tools` list works the other way: it allows only the tools it names.
+Setup lists `read_file`, `list_dir`, `grep_search`, and `find_by_name` for every agent,
+then the Antigravity tools of each capability the manifest grants. Antigravity agents
+read skill files directly, so `skills` adds no tool. Antigravity won't start an agent
+whose list names a tool it doesn't know, or two names for the same tool, such as
+`view_file` and `read_file`. Every name in the table starts under `agy` 1.2.14.
 
 ### Pruning
 
@@ -341,9 +347,14 @@ Earlier versions copied the agent manifests into `~/.gemini/agents` for Gemini C
 Antigravity reads that directory too, and it won't start an agent whose manifest names
 a tool it doesn't know, which every Gemini manifest did. Setup no longer installs
 agents there. A Gemini or Antigravity run deletes each file there that matches a
-committed version of its manifest byte for byte, and keeps files you edited. For a
-retired Antigravity agent, setup removes its stale instruction link and preserves any
-remaining files, including `agent.json`, for manual cleanup.
+committed version of its manifest byte for byte, and keeps files you edited.
+
+Earlier versions also wrote each Antigravity agent as
+`~/.gemini/antigravity/agents/<name>/agent.json` with a link to its manifest. The
+Antigravity CLI doesn't read that layout. An Antigravity run removes those links, and
+removes an `agent.json` that matches the one setup wrote for the current manifest or
+for a retired agent. It keeps other files, including an `agent.json` you edited, and
+names the folder for manual cleanup.
 
 ## Optional tools
 

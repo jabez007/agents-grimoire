@@ -175,6 +175,54 @@ done
 grep -Fqx 'My own note.' "$GEMINI_AGENTS/vue-artisan.md"
 rm -f "$GEMINI_AGENTS/vue-artisan.md"
 
+# Antigravity agents are Markdown files whose tools list allows only the
+# Antigravity tools of the manifest's capabilities, plus reading files.
+AGY_AGENTS="$FAKE_HOME/.gemini/config/agents"
+AGY_REVIEWER_TOOLS="$(awk '/^---$/ { section++; next } section == 1 && /^tools:/ { list = 1; next }
+  section == 1 && list && /^  - / { print; next } section == 1 { list = 0 }' "$AGY_AGENTS/paranoid-reviewer.md")"
+test "$AGY_REVIEWER_TOOLS" = "$(printf '  - %s\n' read_file list_dir grep_search find_by_name \
+  run_command command_status ask_question)" || {
+  echo "setup smoke test failed: wrong Antigravity tools for paranoid-reviewer:" >&2
+  printf '%s\n' "$AGY_REVIEWER_TOOLS" >&2
+  exit 1
+}
+grep -Fqx 'name: "paranoid-reviewer"' "$AGY_AGENTS/paranoid-reviewer.md"
+grep -Fqx '  - write_file' "$AGY_AGENTS/journeyman.md"
+grep -Fqx '  - invoke_subagent' "$AGY_AGENTS/forge-master.md"
+grep -Fq '\"obviously AI\"' "$AGY_AGENTS/prose-critic.md"
+if grep -Fqx '  - invoke_subagent' "$AGY_AGENTS/journeyman.md"; then
+  echo "setup smoke test failed: journeyman may start subagents in Antigravity" >&2
+  exit 1
+fi
+
+# Antigravity no longer reads agents/<name>/agent.json, so setup stops writing
+# that layout and removes the folders an earlier run made. An agent.json that
+# differs from the one setup generated stays for manual cleanup.
+LEGACY_AGY_AGENTS="$FAKE_HOME/.gemini/antigravity/agents"
+test ! -e "$LEGACY_AGY_AGENTS/journeyman" || {
+  echo "setup smoke test failed: setup still writes $LEGACY_AGY_AGENTS" >&2
+  exit 1
+}
+for agent_name in journeyman vue-artisan; do
+  mkdir -p "$LEGACY_AGY_AGENTS/$agent_name"
+  printf '{\n  "name": "%s",\n  "description": "%s",\n  "instructions": "%s.md"\n}\n' "$agent_name" \
+    "$(sed -n 's/^description: //p' "$PROJECT_ROOT/agents/$agent_name.md")" "$agent_name" \
+    >"$LEGACY_AGY_AGENTS/$agent_name/agent.json"
+  ln -s "$PROJECT_ROOT/agents/$agent_name.md" "$LEGACY_AGY_AGENTS/$agent_name/$agent_name.md"
+done
+printf '%s\n' '{"edited": true}' >"$LEGACY_AGY_AGENTS/vue-artisan/agent.json"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=antigravity none >"$TEST_ROOT/legacy-agy-agents.out" 2>&1
+test ! -e "$LEGACY_AGY_AGENTS/journeyman" || {
+  echo "setup smoke test failed: legacy Antigravity agent kept: journeyman" >&2
+  exit 1
+}
+test ! -L "$LEGACY_AGY_AGENTS/vue-artisan/vue-artisan.md"
+grep -Fqx '{"edited": true}' "$LEGACY_AGY_AGENTS/vue-artisan/agent.json"
+grep -Fq "Preserved remaining agent files for manual cleanup: $LEGACY_AGY_AGENTS/vue-artisan" \
+  "$TEST_ROOT/legacy-agy-agents.out"
+rm -r "$LEGACY_AGY_AGENTS/vue-artisan"
+
 for skill_name in strand-weaver api-design deployment-patterns; do
   EXPECTED_LINKS=(
     "$FAKE_HOME/.claude/skills/$skill_name"

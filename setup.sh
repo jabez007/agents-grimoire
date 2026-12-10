@@ -461,6 +461,39 @@ prune_retired_agents() {
   return 0
 }
 
+# Succeed when a file is byte-identical to the manifest at agents/$2 now or in
+# any commit. Setup once copied manifests unchanged, so a match proves the copy
+# is ours; a file the user edited never matches.
+is_agent_manifest_copy() {
+  local copy="$1" manifest="agents/$2" revision
+
+  if [ -f "$PROJECT_ROOT/$manifest" ] && cmp -s "$copy" "$PROJECT_ROOT/$manifest"; then
+    return 0
+  fi
+  git -C "$PROJECT_ROOT" rev-parse --verify -q HEAD >/dev/null 2>&1 || return 1
+  while IFS= read -r revision; do
+    if git -C "$PROJECT_ROOT" show "$revision:$manifest" 2>/dev/null | cmp -s - "$copy"; then
+      return 0
+    fi
+  done < <(git -C "$PROJECT_ROOT" log --format=%H -- "$manifest")
+  return 1
+}
+
+# Earlier runs copied the manifests into ~/.gemini/agents for Gemini CLI.
+# Antigravity reads that directory too and refuses to start an agent whose
+# tools it does not know, so remove the copies setup can prove are its own.
+prune_agent_copies() {
+  local dir="$1" copy
+
+  [ -d "$dir" ] || return 0
+  for copy in "$dir"/*.md; do
+    [ -f "$copy" ] && [ ! -L "$copy" ] || continue
+    if is_agent_manifest_copy "$copy" "$(basename "$copy")"; then
+      rm -f "$copy" && echo "    pruned (agent copy): $copy"
+    fi
+  done
+}
+
 # ln treats an existing real directory as a container, creating a nested link
 # instead of installing the skill. Preserve all non-symlink destinations and
 # report the collision; existing symlinks can still be refreshed normally.
@@ -1730,22 +1763,9 @@ if cli_enabled gemini && command -v gemini &>/dev/null; then
     echo "  Successfully linked commands to Gemini."
   fi
 
-  # Copy Agents (Gemini CLI does not currently support symlinks for custom agents)
-  # See: https://github.com/google-gemini/gemini-cli/issues/20079
-  GEMINI_AGENTS_HOME="$HOME/.gemini/agents"
-  if [ -d "$AGENTS_DIR" ]; then
-    echo "Installing agents to: $GEMINI_AGENTS_HOME"
-    mkdir -p "$GEMINI_AGENTS_HOME"
-    for agent_file in "$AGENTS_DIR"/*.md; do
-      if [ -f "$agent_file" ]; then
-        dest_file="$GEMINI_AGENTS_HOME/$(basename "$agent_file")"
-        rm -f "$dest_file"
-        cp -v "$agent_file" "$dest_file"
-        LINKED_ANY=true
-      fi
-    done
-    echo "  Successfully installed agents to Gemini."
-  fi
+  # Antigravity also reads ~/.gemini/agents, and rejects an agent whose tools it
+  # does not know, so Gemini-format agents there would break Antigravity.
+  echo "  Skipping agents: Antigravity also reads ~/.gemini/agents."
 fi
 
 # 5.3 Claude Code (Anthropic)
@@ -2113,9 +2133,9 @@ fi
 # matching source is genuinely stale rather than not-yet-created.
 #
 # Generated agents and commands (Claude, Codex, OpenCode, Gemini) are plain
-# files that look the same as ones the user wrote by hand. Setup removes only
-# the agents listed in RETIRED_AGENTS, and leaves other generated files for
-# manual cleanup.
+# files that look the same as ones the user wrote by hand. Setup removes the
+# agents listed in RETIRED_AGENTS and unchanged manifest copies in
+# ~/.gemini/agents, and leaves other generated files for manual cleanup.
 if [ "$LINKED_ANY" = true ]; then
   echo "Pruning stale links from previous runs..."
 
@@ -2139,8 +2159,10 @@ if [ "$LINKED_ANY" = true ]; then
     prune_project_links "$HOME/.gemini/skills"
     prune_project_links "$HOME/.gemini/commands"
     prune_retired_agents "$HOME/.gemini/agents" .md
+    prune_agent_copies "$HOME/.gemini/agents"
   fi
   if cli_enabled antigravity && command -v agy &>/dev/null; then
+    prune_agent_copies "$HOME/.gemini/agents"
     prune_project_links "$HOME/.gemini/antigravity/skills"
     prune_project_links "$HOME/.gemini/antigravity-cli/skills"
     # Runs before the stale-link loop below, so that loop can then remove

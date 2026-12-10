@@ -113,6 +113,44 @@ if grep -Eq '^disallowedTools:.*Edit' "$FAKE_HOME/.claude/agents/strategic-plann
   exit 1
 fi
 
+# Antigravity reads ~/.gemini/agents too, and a manifest copied there stops
+# Antigravity from starting the agent. Setup installs no agents there.
+GEMINI_AGENTS="$FAKE_HOME/.gemini/agents"
+if [ -n "$(find "$GEMINI_AGENTS" -name '*.md' 2>/dev/null)" ]; then
+  echo "setup smoke test failed: setup copied agents into $GEMINI_AGENTS" >&2
+  exit 1
+fi
+
+# An Antigravity run removes copies an earlier setup made: files identical to
+# a committed version of their manifest. A copy the user edited stays.
+mkdir -p "$GEMINI_AGENTS"
+cp "$PROJECT_ROOT/agents/journeyman.md" "$GEMINI_AGENTS/journeyman.md"
+{
+  cat "$PROJECT_ROOT/agents/vue-artisan.md"
+  echo 'My own note.'
+} >"$GEMINI_AGENTS/vue-artisan.md"
+GEMINI_AGENT_COPIES=("$GEMINI_AGENTS/journeyman.md")
+if git -C "$PROJECT_ROOT" rev-parse --verify -q HEAD >/dev/null; then
+  OLD_REVIEWER="$(git -C "$PROJECT_ROOT" log --format=%H -- agents/paranoid-reviewer.md | sed -n 2p)"
+  git -C "$PROJECT_ROOT" show "$OLD_REVIEWER:agents/paranoid-reviewer.md" >"$GEMINI_AGENTS/paranoid-reviewer.md"
+  if cmp -s "$GEMINI_AGENTS/paranoid-reviewer.md" "$PROJECT_ROOT/agents/paranoid-reviewer.md"; then
+    echo "setup smoke test failed: the older paranoid-reviewer matches the current one" >&2
+    exit 1
+  fi
+  GEMINI_AGENT_COPIES+=("$GEMINI_AGENTS/paranoid-reviewer.md")
+fi
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=antigravity none >"$TEST_ROOT/gemini-agents.out" 2>&1
+for agent_copy in "${GEMINI_AGENT_COPIES[@]}"; do
+  test ! -e "$agent_copy" || {
+    echo "setup smoke test failed: agent copy kept: $agent_copy" >&2
+    exit 1
+  }
+  grep -Fq "pruned (agent copy): $agent_copy" "$TEST_ROOT/gemini-agents.out"
+done
+grep -Fqx 'My own note.' "$GEMINI_AGENTS/vue-artisan.md"
+rm -f "$GEMINI_AGENTS/vue-artisan.md"
+
 for skill_name in strand-weaver api-design deployment-patterns; do
   EXPECTED_LINKS=(
     "$FAKE_HOME/.claude/skills/$skill_name"

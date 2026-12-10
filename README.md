@@ -103,7 +103,7 @@ Both flags take comma-separated lists and cannot be combined. The
 
 | CLI | Soul | Skills | Agents | Commands |
 | :--- | :--- | :--- | :--- | :--- |
-| Gemini CLI | `~/.gemini/GEMINI.md` | Gemini skill linker | `~/.gemini/agents/` | `~/.gemini/commands/` |
+| Gemini CLI | `~/.gemini/GEMINI.md` | Gemini skill linker | None, see [pruning](#pruning) | `~/.gemini/commands/` |
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
 | Antigravity CLI | `~/.gemini/GEMINI.md`, shared with Gemini | `~/.gemini/antigravity/skills/`, `~/.gemini/antigravity-cli/skills/` | `~/.gemini/antigravity/agents/` | None |
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
@@ -322,7 +322,13 @@ would otherwise register one source under two names. Setup considers only symlin
 that point into this repository and never touches regular files or links elsewhere.
 
 Setup doesn't prune generated agent and command files, since it can't tell them apart
-from hand-written ones. Delete a retired agent's generated copies yourself. For a
+from hand-written ones. Delete a retired agent's generated copies yourself.
+
+Earlier versions copied the agent manifests into `~/.gemini/agents` for Gemini CLI.
+Antigravity reads that directory too, and it won't start an agent whose manifest names
+a tool it doesn't know, which every Gemini manifest did. Setup no longer installs
+agents there. A Gemini or Antigravity run deletes each file there that matches a
+committed version of its manifest byte for byte, and keeps files you edited. For a
 retired Antigravity agent, setup removes its stale instruction link and preserves any
 remaining files, including `agent.json`, for manual cleanup.
 

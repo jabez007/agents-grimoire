@@ -80,17 +80,20 @@ if grep -Fq '<!-- soul: ' "$CODEX_WRAPPER"; then
   echo "setup smoke test failed: 'none' selected a Codex soul" >&2
   exit 1
 fi
-# Gemini CLI and Antigravity share GEMINI.md, which gets the same kind of copy.
+# Antigravity gets the same kind of copy in its own global rules file. It
+# also reads ~/.gemini/GEMINI.md, so setup leaves nothing there.
+AGY_WRAPPER="$FAKE_HOME/.gemini/config/AGENTS.md"
 GEMINI_WRAPPER="$FAKE_HOME/.gemini/GEMINI.md"
-test -f "$GEMINI_WRAPPER"
-test ! -L "$GEMINI_WRAPPER"
-grep -Fqx '<!-- agents-grimoire: managed Gemini instructions -->' "$GEMINI_WRAPPER"
-grep -Fqx '# Engineering baseline' "$GEMINI_WRAPPER"
-grep -Fqx '# Authority when instructions disagree' "$GEMINI_WRAPPER"
-if grep -Fq '<!-- soul: ' "$GEMINI_WRAPPER"; then
-  echo "setup smoke test failed: 'none' selected a Gemini soul" >&2
+test -f "$AGY_WRAPPER"
+test ! -L "$AGY_WRAPPER"
+grep -Fqx '<!-- agents-grimoire: managed Antigravity instructions -->' "$AGY_WRAPPER"
+grep -Fqx '# Engineering baseline' "$AGY_WRAPPER"
+grep -Fqx '# Authority when instructions disagree' "$AGY_WRAPPER"
+if grep -Fq '<!-- soul: ' "$AGY_WRAPPER"; then
+  echo "setup smoke test failed: 'none' selected an Antigravity soul" >&2
   exit 1
 fi
+test ! -e "$GEMINI_WRAPPER"
 
 OPENCODE_WRAPPER="$FAKE_HOME/.config/opencode/AGENTS.md"
 test -f "$OPENCODE_WRAPPER"
@@ -702,51 +705,108 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=codex none >"$TEST_ROOT/codex-empty-file.out" 2>&1
 grep -Fqx '<!-- agents-grimoire: managed Codex instructions -->' "$CODEX_WRAPPER"
 
-# A Gemini soul goes into GEMINI.md the same way. An Antigravity-only run
-# refreshes the copies but keeps the recorded soul, since the soul belongs to
-# the Gemini row.
+# An Antigravity soul goes into its wrapper the same way, and a run that
+# selects no soul refreshes the copies but keeps the recorded soul.
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=gemini faolan >"$TEST_ROOT/gemini-activate.out" 2>&1
-test ! -L "$GEMINI_WRAPPER"
-grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$GEMINI_WRAPPER"
-grep -Fqx "$(head -n 1 "$PROJECT_ROOT/souls/faolan.md")" "$GEMINI_WRAPPER"
-grep -Fqx '# Authority when instructions disagree' "$GEMINI_WRAPPER"
+  "$PROJECT_ROOT/setup.sh" --only=agy faolan >"$TEST_ROOT/agy-activate.out" 2>&1
+test ! -L "$AGY_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$AGY_WRAPPER"
+grep -Fqx "$(head -n 1 "$PROJECT_ROOT/souls/faolan.md")" "$AGY_WRAPPER"
+grep -Fqx '# Authority when instructions disagree' "$AGY_WRAPPER"
 
-printf '%s\n' '# stale line' >>"$GEMINI_WRAPPER"
+printf '%s\n' '# stale line' >>"$AGY_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=agy trace >"$TEST_ROOT/gemini-agy-refresh.out" 2>&1
-if grep -Fq '# stale line' "$GEMINI_WRAPPER"; then
-  echo "setup smoke test failed: Antigravity left a stale Gemini wrapper" >&2
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/agy-refresh.out" 2>&1
+if grep -Fq '# stale line' "$AGY_WRAPPER"; then
+  echo "setup smoke test failed: Antigravity left a stale wrapper" >&2
   exit 1
 fi
-grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$GEMINI_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$AGY_WRAPPER"
 
-ln -sfn "$PROJECT_ROOT/souls/trace.md" "$GEMINI_WRAPPER"
+ln -sfn "$PROJECT_ROOT/souls/trace.md" "$AGY_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/gemini-legacy.out" 2>&1
-test ! -L "$GEMINI_WRAPPER"
-grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/trace.md -->" "$GEMINI_WRAPPER"
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/agy-legacy.out" 2>&1
+test ! -L "$AGY_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/trace.md -->" "$AGY_WRAPPER"
 
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=gemini disconnect >"$TEST_ROOT/gemini-disconnect.out" 2>&1
+  "$PROJECT_ROOT/setup.sh" --only=agy disconnect >"$TEST_ROOT/agy-disconnect.out" 2>&1
+test ! -e "$AGY_WRAPPER"
+
+printf '%s\n' '# Personal Antigravity instructions' >"$AGY_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/agy-unmanaged.out" 2>&1
+test "$(cat "$AGY_WRAPPER")" = '# Personal Antigravity instructions'
+grep -Fq "Append this file to enable the authority policy: $PROJECT_ROOT/instructions/authority.md" \
+  "$TEST_ROOT/agy-unmanaged.out"
+rm "$AGY_WRAPPER"
+
+# Earlier versions wrote the Antigravity instructions to GEMINI.md, which
+# Antigravity still reads. A run that selects no soul moves the recorded soul
+# to the new wrapper and removes the old file, so the policies load once.
+write_legacy_gemini_wrapper() {
+  {
+    echo '<!-- agents-grimoire: managed Gemini instructions -->'
+    echo "<!-- soul: $PROJECT_ROOT/souls/$1.md -->"
+    echo '# stale copy'
+  } >"$GEMINI_WRAPPER"
+}
+write_legacy_gemini_wrapper faolan
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/agy-migrate.out" 2>&1
 test ! -e "$GEMINI_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/faolan.md -->" "$AGY_WRAPPER"
+grep -Fqx '# Authority when instructions disagree' "$AGY_WRAPPER"
+grep -Fq "removed '$GEMINI_WRAPPER'" "$TEST_ROOT/agy-migrate.out"
+rm "$AGY_WRAPPER"
 
+# An older soul link migrates the same way.
+ln -s "$PROJECT_ROOT/souls/trace.md" "$GEMINI_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/agy-migrate-link.out" 2>&1
+test ! -e "$GEMINI_WRAPPER" && test ! -L "$GEMINI_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/trace.md -->" "$AGY_WRAPPER"
+
+# A soul activation replaces the recorded soul, and an existing wrapper wins
+# over the old file's soul.
+write_legacy_gemini_wrapper faolan
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/agy-migrate-existing.out" 2>&1
+test ! -e "$GEMINI_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/trace.md -->" "$AGY_WRAPPER"
+write_legacy_gemini_wrapper faolan
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy cipher >"$TEST_ROOT/agy-migrate-activate.out" 2>&1
+test ! -e "$GEMINI_WRAPPER"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/cipher.md -->" "$AGY_WRAPPER"
+
+# Disconnecting removes both managed files.
+write_legacy_gemini_wrapper faolan
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy disconnect >"$TEST_ROOT/agy-migrate-disconnect.out" 2>&1
+test ! -e "$GEMINI_WRAPPER"
+test ! -e "$AGY_WRAPPER"
+
+# GEMINI.md without the marker is the user's, and a Gemini-only run no longer
+# writes the file.
 printf '%s\n' '# Personal Gemini instructions' >"$GEMINI_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/gemini-unmanaged.out" 2>&1
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/agy-migrate-personal.out" 2>&1
 test "$(cat "$GEMINI_WRAPPER")" = '# Personal Gemini instructions'
-grep -Fq "Append this file to enable the authority policy: $PROJECT_ROOT/instructions/authority.md" \
-  "$TEST_ROOT/gemini-unmanaged.out"
-rm "$GEMINI_WRAPPER"
+rm "$GEMINI_WRAPPER" "$AGY_WRAPPER"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=gemini faolan >"$TEST_ROOT/gemini-activate.out" 2>&1
+test ! -e "$GEMINI_WRAPPER"
+test ! -e "$AGY_WRAPPER"
 
 # Antigravity truncates a rule file past 24,000 bytes, which would cut the
-# authority policy off the end of GEMINI.md. Keep every soul's wrapper well
+# authority policy off the end of its wrapper. Keep every soul's wrapper well
 # under that.
 for soul_file in "$PROJECT_ROOT"/souls/*.md; do
   wrapper_bytes=$(($(wc -c <"$soul_file") + $(wc -c <"$PROJECT_ROOT/instructions/baseline.md") +
     $(wc -c <"$PROJECT_ROOT/instructions/authority.md") + 1000))
   if [ "$wrapper_bytes" -gt 24000 ]; then
-    echo "setup smoke test failed: the Gemini wrapper for $soul_file would exceed 24,000 bytes" >&2
+    echo "setup smoke test failed: the Antigravity wrapper for $soul_file would exceed 24,000 bytes" >&2
     exit 1
   fi
 done

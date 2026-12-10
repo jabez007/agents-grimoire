@@ -70,6 +70,8 @@ AUTHORITY_POLICY="$PROJECT_ROOT/instructions/authority.md"
 CLAUDE_WRAPPER_MARKER='<!-- agents-grimoire: managed Claude instructions -->'
 OPENCODE_WRAPPER_MARKER='<!-- agents-grimoire: managed OpenCode instructions -->'
 CODEX_WRAPPER_MARKER='<!-- agents-grimoire: managed Codex instructions -->'
+ANTIGRAVITY_WRAPPER_MARKER='<!-- agents-grimoire: managed Antigravity instructions -->'
+# Marks the GEMINI.md wrapper earlier versions wrote; see migrate_gemini_wrapper.
 GEMINI_WRAPPER_MARKER='<!-- agents-grimoire: managed Gemini instructions -->'
 PI_WRAPPER_MARKER='<!-- agents-grimoire: managed Pi instructions -->'
 SHARED_WRAPPER_MARKER='<!-- agents-grimoire: managed shared instructions -->'
@@ -80,7 +82,7 @@ esac
 
 # Where the primary personality is installed, one row per destination: the CLI
 # whose --only/--skip selection governs the row, the label shown in progress
-# output, and the path. Claude, Codex, Gemini, Pi, and the shared AGENTS.md
+# output, and the path. Claude, Codex, Antigravity, Pi, and the shared AGENTS.md
 # receive generated wrappers at their paths, which add the baseline and authority
 # policy; OpenCode receives a direct soul link and loads the policies from its
 # config. Index-matched arrays rather than one delimited string, because a $HOME
@@ -101,11 +103,11 @@ esac
 # not. Meanwhile section 5.1 installs Codex skills into ~/.agents/skills, so the
 # directory is not one CLI's either. Anything that honours the convention picks
 # the file up, so it is not withheld on the strength of which CLIs were named.
-SOUL_CLIS=(codex gemini claude opencode pi all)
-SOUL_LABELS=(Codex Gemini Claude OpenCode Pi "shared AGENTS.md")
+SOUL_CLIS=(codex antigravity claude opencode pi all)
+SOUL_LABELS=(Codex Antigravity Claude OpenCode Pi "shared AGENTS.md")
 SOUL_TARGETS=(
   "$HOME/.codex/AGENTS.md"
-  "$HOME/.gemini/GEMINI.md"
+  "$HOME/.gemini/config/AGENTS.md"
   "$HOME/.claude/CLAUDE.md"
   "$HOME/.config/opencode/AGENTS.md"
   "$PI_AGENT_HOME/AGENTS.md"
@@ -146,7 +148,7 @@ is_project_opencode_wrapper() {
   grep -Fqx "$OPENCODE_WRAPPER_MARKER" "$wrapper_path"
 }
 
-# Codex, Gemini, and Pi get copy wrappers: generated files holding copies of the
+# Codex, Antigravity, and Pi get copy wrappers: generated files holding copies of the
 # soul and the authority policy. Takes the path and the CLI's marker line.
 is_project_copy_wrapper() {
   local wrapper_path="$1"
@@ -175,8 +177,8 @@ is_project_soul_config() {
       is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$CODEX_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
-    gemini)
-      is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$GEMINI_WRAPPER_MARKER" ||
+    antigravity)
+      is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$ANTIGRAVITY_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
     pi)
@@ -257,9 +259,8 @@ write_opencode_wrapper() {
   mv -v "$wrapper_tmp" "$target"
 }
 
-# Codex has no import syntax. Gemini CLI has one, but it refuses paths outside
-# ~/.gemini, and Antigravity, which reads the same GEMINI.md, uses a different
-# syntax. So these wrappers hold copies of the baseline, the soul, and the
+# Codex has no import syntax, and Antigravity's differs from Claude's. So these
+# wrappers hold copies of the baseline, the soul, and the
 # authority policy, in that order, so the soul reads as a layer on the baseline.
 # Comment lines record the sources, so a later run can regenerate the copies
 # after either file changes. The file is replaced only when its content would
@@ -325,19 +326,31 @@ refresh_copy_wrapper() {
   fi
 }
 
-# Gemini CLI and Antigravity both read ~/.gemini/GEMINI.md, so either one's
-# block keeps the wrapper current, once per run. A run that activates a soul for
-# Gemini has already written it. Under '--only=antigravity', a soul activation
-# leaves the Gemini soul as recorded and only refreshes the copies.
-GEMINI_WRAPPER_REFRESHED=false
-refresh_gemini_wrapper() {
-  [ "$GEMINI_WRAPPER_REFRESHED" = false ] || return 0
-  GEMINI_WRAPPER_REFRESHED=true
-  [ "$SOUL_REQUESTED_DISCONNECT" = false ] || return 0
-  if [ "$SOUL_ACTION" = activate ] && soul_row_enabled gemini; then
+# Earlier versions wrote the Antigravity instructions to ~/.gemini/GEMINI.md,
+# shared with Gemini CLI. Antigravity reads that file as well as its own, so
+# leaving it would load the policies twice. Remove a managed GEMINI.md, and on
+# a run that selects no soul, carry its soul over to an Antigravity wrapper
+# that setup may still claim. A soul activation or disconnect handles the
+# Antigravity wrapper itself.
+migrate_gemini_wrapper() {
+  local legacy_path="$HOME/.gemini/GEMINI.md"
+  local wrapper_path="$HOME/.gemini/config/AGENTS.md"
+  local legacy_soul
+
+  if is_project_copy_wrapper "$legacy_path" "$GEMINI_WRAPPER_MARKER"; then
+    legacy_soul="$(copy_wrapper_soul "$legacy_path")"
+  elif is_project_soul_link "$legacy_path"; then
+    legacy_soul="$(readlink "$legacy_path")"
+  else
     return 0
   fi
-  refresh_copy_wrapper Gemini "$HOME/.gemini/GEMINI.md" "$GEMINI_WRAPPER_MARKER"
+
+  if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ] &&
+    is_adoptable_instructions_path "$wrapper_path"; then
+    [ -z "$legacy_soul" ] || [ -f "$legacy_soul" ] || legacy_soul=""
+    write_copy_wrapper "$wrapper_path" "$ANTIGRAVITY_WRAPPER_MARKER" "$legacy_soul"
+  fi
+  rm -v "$legacy_path"
 }
 
 # Both of these filter on soul_row_enabled, like the linking does: under
@@ -1593,6 +1606,10 @@ if [ "$INSTALL_TOKENECONOMIZER" = true ]; then
 fi
 
 # --- 4. Apply Personality ---
+if soul_row_enabled antigravity; then
+  migrate_gemini_wrapper
+fi
+
 # Install the selected soul into one row of the SOUL_* tables, honouring
 # --only/--skip. Takes the row index. Claude gets an import wrapper so its
 # turn-level skill policy stays separate from the shared soul source.
@@ -1637,8 +1654,8 @@ link_soul_for() {
     write_claude_wrapper "$target" "$SOUL_SRC"
   elif [ "$cli" = codex ]; then
     write_copy_wrapper "$target" "$CODEX_WRAPPER_MARKER" "$SOUL_SRC"
-  elif [ "$cli" = gemini ]; then
-    write_copy_wrapper "$target" "$GEMINI_WRAPPER_MARKER" "$SOUL_SRC"
+  elif [ "$cli" = antigravity ]; then
+    write_copy_wrapper "$target" "$ANTIGRAVITY_WRAPPER_MARKER" "$SOUL_SRC"
   elif [ "$cli" = pi ]; then
     write_copy_wrapper "$target" "$PI_WRAPPER_MARKER" "$SOUL_SRC"
   elif [ "$cli" = all ]; then
@@ -1742,7 +1759,6 @@ fi
 # 5.2 Gemini CLI (Skills & Agents)
 if cli_enabled gemini && command -v gemini &>/dev/null; then
   echo "Configuring Gemini CLI..."
-  refresh_gemini_wrapper
 
   # Link Skills
   echo "Linking skills from: $SKILLS_DIR"
@@ -1958,7 +1974,9 @@ fi
 # 5.4 Antigravity CLI (agy)
 if cli_enabled antigravity && command -v agy &>/dev/null; then
   echo "Configuring Antigravity CLI (agy)..."
-  refresh_gemini_wrapper
+  if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
+    refresh_copy_wrapper Antigravity "$HOME/.gemini/config/AGENTS.md" "$ANTIGRAVITY_WRAPPER_MARKER"
+  fi
 
   # Link skills to Antigravity's own skill directories. ~/.gemini/skills is
   # left to Gemini setup: Gemini reads it, so a link there would duplicate

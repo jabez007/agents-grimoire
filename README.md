@@ -103,9 +103,9 @@ Both flags take comma-separated lists and cannot be combined. The
 
 | CLI | Soul | Skills | Agents | Commands |
 | :--- | :--- | :--- | :--- | :--- |
-| Gemini CLI | `~/.gemini/GEMINI.md` | Gemini skill linker | None, see [pruning](#pruning) | `~/.gemini/commands/` |
+| Gemini CLI | None | Gemini skill linker | None, see [pruning](#pruning) | `~/.gemini/commands/` |
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
-| Antigravity CLI | `~/.gemini/GEMINI.md`, shared with Gemini | `~/.gemini/antigravity/skills/`, `~/.gemini/antigravity-cli/skills/` | `~/.gemini/config/agents/` | None |
+| Antigravity CLI | `~/.gemini/config/AGENTS.md` | `~/.gemini/antigravity/skills/`, `~/.gemini/antigravity-cli/skills/` | `~/.gemini/config/agents/` | None |
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
 | Pi | `~/.pi/agent/AGENTS.md` | `~/.pi/agent/skills/` | Requires an extension | `~/.pi/agent/prompts/` |
@@ -285,14 +285,17 @@ links that earlier runs left in `~/.gemini/skills/` for skills now found there.
 Antigravity setup links skills only into Antigravity's own directories, not into
 `~/.gemini/skills/`, because Gemini reads that directory too.
 
-Both CLIs read `~/.gemini/GEMINI.md`, so setup generates one file there with copies of
-the baseline, the soul, and the authority policy, the same way it does for Codex. Imports won't work
-here. Gemini refuses imports from outside `~/.gemini`, and Antigravity uses a different
-import syntax. Setup refreshes the copies when either CLI is configured. Rerun setup
-after editing a soul, the baseline, or the policy. The soul belongs to the Gemini row, so a run limited
-to Antigravity refreshes the copies but keeps the soul the file already records.
-Antigravity truncates a global rule file at 24,000 bytes, and the smoke test keeps
-every soul's file under that.
+Setup generates `~/.gemini/config/AGENTS.md` for Antigravity with copies of the
+baseline, the soul, and the authority policy, the same way it does for Codex, because
+Antigravity's import syntax differs from Claude's. Rerun setup after editing a soul,
+the baseline, or the policy. Antigravity truncates a global rule file at 24,000 bytes,
+and the smoke test keeps every soul's file under that.
+
+Earlier versions wrote that file to `~/.gemini/GEMINI.md` for both CLIs. Antigravity
+reads `~/.gemini/GEMINI.md` as well as its own file, so it would load the policies
+twice. When Antigravity is selected, setup removes a `GEMINI.md` it generated and
+keeps one you wrote. A run without a soul argument moves the soul that file recorded
+to the new file. Gemini CLI no longer gets global instructions from setup.
 
 ### Agent tool restrictions
 

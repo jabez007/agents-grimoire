@@ -180,10 +180,11 @@ class Setup(unittest.TestCase):
         self.assertIn("gemini: floorplan registration is unsupported", result)
         self.assertIn("Hunk review requires", result)
         self.assertIn("Node.js 18", result)
+        # Codex and Pi share ~/.agents/skills; Claude Code has its own folder.
         links = (
             self.home / ".agents/skills/hunk-review",
             self.home / "custom claude/skills/hunk-review",
-            self.home / "custom pi/skills/archify",
+            self.home / ".agents/skills/archify",
         )
         for link in links:
             self.assertTrue(link.is_symlink())
@@ -195,6 +196,7 @@ class Setup(unittest.TestCase):
         self.assertIn("Use only when the user requests", archify)
         self.assertNotIn(".archify/<type>", archify)
         self.assertFalse((self.home / ".config/opencode").exists())
+        self.assertFalse((self.home / "custom pi/skills").exists())
         self.assertFalse((self.home / "custom claude/settings.json").exists())
         self.assertFalse((self.home / ".gitconfig").exists())
         self.assertEqual(config.read_text(), 'model = "personal"\n')
@@ -218,7 +220,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(config.read_text(), 'model = "personal"\n')
 
     def test_personal_skill_and_external_marketplace(self):
-        dest = self.home / ".config/opencode/skills"
+        dest = self.home / ".agents/skills"
         dest.mkdir(parents=True)
         (dest / "archify").symlink_to(self.root / "missing user skill")
         (dest / "hunk-review").mkdir()
@@ -235,6 +237,32 @@ class Setup(unittest.TestCase):
             self.assertEqual(
                 json.loads(state.read_text()), {"marketplace": "/other/floorplan"}
             )
+
+    def test_antigravity_reads_the_shared_folder(self):
+        output = self.setup("install", "hunk", "--only=agy")
+        self.assertNotIn("unsupported", output)
+        link = self.home / ".agents/skills/hunk-review"
+        self.assertEqual(link.readlink(), self.cache / "hunk/hunk-review")
+        self.setup("remove", "hunk", "--only=agy")
+        self.assertFalse(link.is_symlink())
+
+    def test_old_opencode_and_pi_links_move_to_the_shared_folder(self):
+        old_links = {
+            self.home / ".config/opencode/skills/hunk-review": self.cache / "hunk/hunk-review",
+            self.home / "custom pi/skills/archify": self.cache / "archify/archify",
+        }
+        personal = self.home / ".config/opencode/skills/archify"
+        for link, target in old_links.items():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target, target_is_directory=True)
+        personal.symlink_to(self.root / "personal archify", target_is_directory=True)
+        output = self.setup("install", "hunk,archify", "--only=opencode,pi")
+        for link, target in old_links.items():
+            self.assertFalse(link.is_symlink(), link)
+            self.assertIn(f"removed old link {link}", output)
+            shared = self.home / ".agents/skills" / link.name
+            self.assertEqual(shared.readlink(), target)
+        self.assertEqual(personal.readlink(), self.root / "personal archify")
 
     def test_refuse_unknown_or_unsupported_before_writes(self):
         self.setup("install", "review-guide", expected=2)
@@ -336,7 +364,7 @@ class Setup(unittest.TestCase):
 
     def test_skip_and_cleanup_after_harness_removal(self):
         self.setup("install", "hunk", "--skip=claude,codex,pi")
-        link = self.home / ".config/opencode/skills/hunk-review"
+        link = self.home / ".agents/skills/hunk-review"
         self.assertTrue(link.is_symlink())
         (self.bin / "opencode").unlink()
         self.setup("remove", "hunk", "--only=opencode")

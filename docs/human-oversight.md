@@ -46,10 +46,14 @@ links at the destination and reports conflicts.
 | --- | --- | --- | --- |
 | Claude Code | Native user plugin | `~/.claude/skills/` or `$CLAUDE_CONFIG_DIR/skills/` | Outside this validation |
 | Codex | Native user plugin | `~/.agents/skills/` | Reads the shared links it creates |
-| Pi | Standalone or switch harness | `~/.pi/agent/skills/` or `$PI_CODING_AGENT_DIR/skills/` | Upstream documents `~/.agents/skills/` discovery |
-| OpenCode 1.x | Standalone or switch harness | `~/.config/opencode/skills/` | Discovers both skills from `~/.agents/skills/` |
+| Pi | Standalone or switch harness | `~/.agents/skills/` | Reads it whatever `PI_CODING_AGENT_DIR` is |
+| OpenCode | Standalone or switch harness | `~/.agents/skills/` | Also reads `~/.claude/skills/` and keeps the `~/.agents/skills/` copy of a duplicate |
 | Gemini CLI | Standalone or switch harness | No direct registration | Discovers both skills from `~/.agents/skills/` |
-| Antigravity | Standalone or switch harness | No direct registration | Outside this validation |
+| Antigravity | Standalone or switch harness | `~/.agents/skills/` | Reads the shared links |
+
+Earlier versions linked OpenCode's and Pi's skills into `~/.config/opencode/skills/`
+and Pi's `skills/` folder. Installing or removing for OpenCode or Pi deletes an old
+link there that points at the managed skill, and keeps anything else.
 
 `--only` and `--skip` select which registrations setup writes. Other harnesses
 may discover the same links when they read a shared directory. For example, a
@@ -89,9 +93,10 @@ skill. [Update Hunk](https://github.com/modem-dev/hunk/blob/v0.25.0/README.md#up
 ```
 
 Removal deregisters the selected profiles and leaves the shared packages in
-`~/.local/share/agents-grimoire/oversight/`. Selecting Codex removes its managed
-links from `~/.agents/skills/`, so every harness loses discovery through those
-links after it reloads or restarts. Separately registered links remain available.
+`~/.local/share/agents-grimoire/oversight/`. Codex, Antigravity, OpenCode, and Pi
+share the managed links in `~/.agents/skills/`. Selecting any of them removes those
+links, so every harness that reads that folder loses discovery through them after it
+reloads or restarts. Separately registered links remain available.
 Once all profiles are deregistered, you can delete the package directory there.
 Remove the Hunk binary through its package manager or delete the standalone
 distribution from where you extracted it. Projects and generated review

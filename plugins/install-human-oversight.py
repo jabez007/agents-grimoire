@@ -65,8 +65,10 @@ TOOLS = {
 }
 FLOORPLAN_ID = "floorplan@floorplan"
 NATIVE_CLIENTS = ("claude", "codex")
-SKILL_CLIENTS = (*NATIVE_CLIENTS, "opencode", "pi")
-CLIENTS = (*SKILL_CLIENTS, "gemini", "antigravity")
+# These clients all read ~/.agents/skills, so one link there serves them all.
+SHARED_SKILL_CLIENTS = ("codex", "antigravity", "opencode", "pi")
+SKILL_CLIENTS = ("claude", *SHARED_SKILL_CLIENTS)
+CLIENTS = (*SKILL_CLIENTS, "gemini")
 RECEIPT = ".agents-grimoire.json"
 BUNDLE_FORMAT = 1
 
@@ -85,9 +87,18 @@ def run(*args, env=None):
 
 def skill_dir(client):
     home = Path.home()
+    if client in SHARED_SKILL_CLIENTS:
+        return home.absolute() / ".agents/skills"
+    return (
+        Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude").expanduser().absolute()
+        / "skills"
+    )
+
+
+def old_skill_dir(client):
+    """Return where earlier versions linked OpenCode or Pi skills."""
+    home = Path.home()
     return {
-        "claude": Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude"),
-        "codex": home / ".agents",
         "opencode": home / ".config/opencode",
         "pi": Path(os.environ.get("PI_CODING_AGENT_DIR") or home / ".pi/agent"),
     }[client].expanduser().absolute() / "skills"
@@ -221,6 +232,14 @@ def install_bundle(path, tool):
 
 
 def register_skill(client, skill, remove):
+    # Earlier versions linked OpenCode and Pi skills into their own folders,
+    # which now only duplicate the shared link. Remove an old link only when it
+    # points at this managed skill.
+    if client in ("opencode", "pi"):
+        old = old_skill_dir(client) / skill.name
+        if old.is_symlink() and os.readlink(old) == str(skill):
+            old.unlink()
+            print(f"  {client}: removed old link {old}")
     target = skill_dir(client) / skill.name
     if target.is_symlink() and os.readlink(target) == str(skill):
         if remove:

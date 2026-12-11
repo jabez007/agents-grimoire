@@ -404,13 +404,16 @@ links whose target is gone and links left behind by a rename, which still resolv
 would otherwise register one source under two names. Setup considers only symlinks
 that point into this repository and never touches regular files or links elsewhere.
 
-Setup doesn't prune generated agent files, since it can't tell them apart from
-hand-written ones. Delete a retired agent's generated copies yourself. Generated
-command files carry a marker comment naming their source command. Command skills for
-Codex and Antigravity have it in the body. Claude Code and OpenCode commands and Pi
-and Poly prompts have it as a YAML comment inside the frontmatter, which the CLI
-doesn't send to the model. Setup removes a marked file whose command is gone and
-keeps unmarked ones.
+Setup also generates agent and command files for each CLI, and each one carries a
+marker comment naming its source in `agents/` or `commands/`. Command skills for
+Codex and Antigravity have it in the body, and Codex agents on their first line as a
+TOML comment. The other agents and commands, and the Pi and Poly prompts, have it as
+a YAML comment inside the frontmatter, which the CLI doesn't send to the model.
+While the source exists, every run overwrites the file. Once the source is gone,
+setup removes a file that still has the marker and keeps files without it, so delete
+the marker line from a retired agent or command you want to keep. Agent files from
+before the marker existed are removed when their name and description match an agent
+this repository retired.
 
 Earlier versions copied the agent manifests into `~/.gemini/agents` for Gemini CLI.
 Antigravity reads that directory too, and it won't start an agent whose manifest names

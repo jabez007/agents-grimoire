@@ -393,6 +393,47 @@ for COMMANDS_HOME in "$FAKE_HOME/.claude/commands" "$FAKE_HOME/.config/opencode/
     grep -Fqx '# agents-grimoire: generated from commands/commit.toml'
 done
 
+# Generated agents carry the same marker. Codex's TOML agents have it on their
+# first line, and the Markdown agents inside the frontmatter. Setup removes a
+# marked agent whose manifest is gone and keeps unmarked ones.
+AGENT_HOMES=(
+  "$FAKE_HOME/.claude/agents|.md"
+  "$FAKE_HOME/.codex/agents|.toml"
+  "$FAKE_HOME/.config/opencode/agents|.md"
+  "$FAKE_HOME/.gemini/config/agents|.md"
+)
+for AGENT_HOME in "${AGENT_HOMES[@]}"; do
+  AGENT_DIR="${AGENT_HOME%|*}" AGENT_SUFFIX="${AGENT_HOME#*|}"
+  mkdir -p "$AGENT_DIR"
+  if [ "$AGENT_SUFFIX" = .toml ]; then
+    printf '%s\n' '# agents-grimoire: generated from agents/retired-marked.md' 'name = "old"' \
+      >"$AGENT_DIR/retired-marked.toml"
+    printf '%s\n' 'name = "mine"' '# agents-grimoire: generated from agents/retired-marked.md' \
+      >"$AGENT_DIR/mine.toml"
+  else
+    printf '%s\n' '---' 'description: "Old"' \
+      '# agents-grimoire: generated from agents/retired-marked.md' '---' 'Old' \
+      >"$AGENT_DIR/retired-marked.md"
+    printf '%s\n' '---' 'description: "Mine"' '---' \
+      '# agents-grimoire: generated from agents/retired-marked.md' >"$AGENT_DIR/mine.md"
+  fi
+done
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude,codex,opencode,agy none >"$TEST_ROOT/agent-files.out" 2>&1
+for AGENT_HOME in "${AGENT_HOMES[@]}"; do
+  AGENT_DIR="${AGENT_HOME%|*}" AGENT_SUFFIX="${AGENT_HOME#*|}"
+  test ! -e "$AGENT_DIR/retired-marked$AGENT_SUFFIX"
+  grep -Fq "pruned (retired agent): $AGENT_DIR/retired-marked$AGENT_SUFFIX" "$TEST_ROOT/agent-files.out"
+  test -f "$AGENT_DIR/mine$AGENT_SUFFIX"
+  if [ "$AGENT_SUFFIX" = .toml ]; then
+    test "$(head -n 1 "$AGENT_DIR/journeyman.toml")" = \
+      '# agents-grimoire: generated from agents/journeyman.md'
+  else
+    sed -n '2,/^---$/p' "$AGENT_DIR/journeyman.md" |
+      grep -Fqx '# agents-grimoire: generated from agents/journeyman.md'
+  fi
+done
+
 # A dangling instruction link does not establish ownership of its directory.
 # Preserve regular files, hidden files, and unrelated links during pruning.
 RETIRED_AGENT="$FAKE_HOME/.gemini/antigravity/agents/retired-agent"

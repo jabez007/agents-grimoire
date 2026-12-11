@@ -461,13 +461,16 @@ prune_project_links() {
   return 0
 }
 
-# Agents this repository once installed and has since deleted from agents/,
-# as name|description. Add an entry whenever you delete an agent.
+# Agents this repository deleted from agents/ before generated agent files
+# carried a marker, as name|description. A newer agent file names its source
+# in the marker, and prune_retired_generated_files removes it once that source
+# is gone, so deleting an agent now needs no entry here.
 #
 # Setup writes agents as plain files, which look the same as agents the user
-# wrote by hand, so prune_project_links cannot see them. A file counts as ours
-# only when it has a retired agent's name and still carries the description
-# that agent shipped with. A user's own file under the same name is kept.
+# wrote by hand, so prune_project_links cannot see them. An unmarked file counts
+# as ours only when it has a retired agent's name and still carries the
+# description that agent shipped with. A user's own file under the same name
+# is kept.
 RETIRED_AGENTS=(
   "api-guardian|Expert in API design, contracts, and resilience. Specializes in REST, gRPC, and GraphQL with a focus on contract-first development."
   "chaos-specialist|Expert in system resilience and failure mode analysis for distributed systems."
@@ -645,29 +648,43 @@ command_skill_source() {
     head -n 1
 }
 
-# Generated command files carry this YAML comment in their frontmatter. The
-# CLI's YAML parser drops it, so the model never sees it, and setup can tell
-# its own files from ones the user wrote.
-COMMAND_FILE_MARKER_PREFIX='# agents-grimoire: generated from commands/'
+# Generated command and agent files carry this comment, followed by the source
+# path such as commands/commit.toml. Markdown files have it inside the YAML
+# frontmatter and Codex's TOML agents on their first line. Each CLI's parser
+# drops the comment, so the model never sees it, and setup can tell its own
+# files from ones the user wrote.
+GENERATED_FILE_MARKER='# agents-grimoire: generated from'
 
-# Print the source TOML named by a generated command file's marker, or nothing
-# when setup did not generate the file.
-command_file_source() {
+# Print the source path named by a generated file's marker, or nothing when
+# setup did not generate the file.
+generated_file_source() {
   local file="$1"
 
   [ -f "$file" ] && [ ! -L "$file" ] || return 0
-  sed -n '2,/^---$/s|^# agents-grimoire: generated from commands/\(.*\)$|\1|p' "$file" |
-    head -n 1
+  case "$file" in
+  *.toml)
+    sed -n '1s|^# agents-grimoire: generated from \([a-z]*/[^/]*\)$|\1|p' "$file"
+    ;;
+  *)
+    sed -n '2,/^---$/s|^# agents-grimoire: generated from \([a-z]*/[^/]*\)$|\1|p' "$file" |
+      head -n 1
+    ;;
+  esac
 }
 
-# Remove the generated command files in a folder whose command is gone.
-prune_retired_command_files() {
-  local dir="$1" file source
+# Remove the generated files in a folder whose source is gone. $2 is the
+# source folder, commands or agents, and $3 the generated files' suffix.
+prune_retired_generated_files() {
+  local dir="$1" kind="$2" suffix="$3" file source
 
-  for file in "$dir"/*.md; do
-    source=$(command_file_source "$file")
-    [ -n "$source" ] && [ ! -f "$COMMANDS_DIR/$source" ] || continue
-    rm -f "$file" && echo "    pruned (retired command): $file"
+  for file in "$dir"/*"$suffix"; do
+    source=$(generated_file_source "$file")
+    case "$source" in
+    "$kind"/*) ;;
+    *) continue ;;
+    esac
+    [ ! -f "$PROJECT_ROOT/$source" ] || continue
+    rm -f "$file" && echo "    pruned (retired ${kind%s}): $file"
   done
 }
 
@@ -1902,6 +1919,7 @@ if cli_enabled codex && command -v codex &>/dev/null; then
         escaped_prompt=$(printf '%s\n' "$agent_prompt" | escape_toml_basic_string)
 
         cat >"$HOME/.codex/agents/$agent_basename.toml" <<EOF
+$GENERATED_FILE_MARKER agents/$agent_basename.md
 name = "$escaped_name"
 description = "$escaped_desc"
 developer_instructions = """
@@ -1911,6 +1929,7 @@ EOF
         LINKED_ANY=true
       fi
     done
+    prune_retired_generated_files "$HOME/.codex/agents" agents .toml
   fi
 
   install_command_skills "$HOME/.codex/skills"
@@ -2057,6 +2076,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
           echo "---"
           echo "name: \"$escaped_agent_name\""
           echo "description: \"$escaped_agent_desc\""
+          echo "$GENERATED_FILE_MARKER agents/$agent_basename.md"
           if [ -n "$denied_tools" ]; then
             echo "disallowedTools: $denied_tools"
           fi
@@ -2066,6 +2086,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         LINKED_ANY=true
       fi
     done
+    prune_retired_generated_files "$HOME/.claude/agents" agents .md
   fi
 
   # 5.3.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
@@ -2115,7 +2136,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         {
           echo "---"
           echo "description: \"$escaped_cmd_desc\""
-          echo "$COMMAND_FILE_MARKER_PREFIX$cmd_basename.toml"
+          echo "$GENERATED_FILE_MARKER commands/$cmd_basename.toml"
           if [ -n "$cmd_allowed_tools" ]; then
             echo "allowed-tools:"
             while IFS= read -r allowed_tool; do
@@ -2129,7 +2150,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         LINKED_ANY=true
       fi
     done
-    prune_retired_command_files "$HOME/.claude/commands"
+    prune_retired_generated_files "$HOME/.claude/commands" commands .md
   fi
 fi
 
@@ -2176,6 +2197,7 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
           echo "---"
           echo "name: \"$escaped_agent_name\""
           echo "description: \"$escaped_agent_desc\""
+          echo "$GENERATED_FILE_MARKER agents/$agent_basename.md"
           if [ -n "$allowed_tools" ]; then
             echo "tools:"
             printf '  - %s\n' $allowed_tools
@@ -2186,6 +2208,7 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
         LINKED_ANY=true
       fi
     done
+    prune_retired_generated_files "$AGY_AGENTS_HOME" agents .md
   fi
 fi
 
@@ -2238,6 +2261,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         {
           echo "---"
           echo "description: \"$escaped_agent_desc\""
+          echo "$GENERATED_FILE_MARKER agents/$agent_basename.md"
           echo "mode: subagent"
           if [ -n "$denied_permissions" ]; then
             echo "permission:"
@@ -2249,6 +2273,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         LINKED_ANY=true
       fi
     done
+    prune_retired_generated_files "$OPENCODE_HOME/agents" agents .md
   fi
 
   # Convert TOML commands to OpenCode's Markdown command format.
@@ -2266,14 +2291,14 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         cat >"$OPENCODE_HOME/commands/$cmd_basename.md" <<EOF
 ---
 description: "$escaped_cmd_desc"
-$COMMAND_FILE_MARKER_PREFIX$cmd_basename.toml
+$GENERATED_FILE_MARKER commands/$cmd_basename.toml
 ---
 $cmd_prompt
 EOF
         LINKED_ANY=true
       fi
     done
-    prune_retired_command_files "$OPENCODE_HOME/commands"
+    prune_retired_generated_files "$OPENCODE_HOME/commands" commands .md
   fi
 fi
 
@@ -2305,12 +2330,12 @@ configure_pi_agent_home() {
     cmd_prompt=$(command_prompt_for_model "$cmd_file" | sed 's/{{args}}/$ARGUMENTS/g')
     {
       printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" \
-        "$COMMAND_FILE_MARKER_PREFIX$cmd_basename.toml" '---'
+        "$GENERATED_FILE_MARKER commands/$cmd_basename.toml" '---'
       printf '%s\n' "$cmd_prompt"
     } >"$agent_home/prompts/$cmd_basename.md"
     LINKED_ANY=true
   done
-  prune_retired_command_files "$agent_home/prompts"
+  prune_retired_generated_files "$agent_home/prompts" commands .md
   echo "  Skipping agents: Pi core has no subagent loader."
 }
 
@@ -2373,11 +2398,10 @@ fi
 # Runs after linking, so anything still pointing into this repository without a
 # matching source is genuinely stale rather than not-yet-created.
 #
-# Generated agents (Claude, Codex, OpenCode, Gemini) are plain files that look
-# the same as ones the user wrote by hand. Setup removes the agents listed in
-# RETIRED_AGENTS and unchanged manifest copies in ~/.gemini/agents, and leaves
-# other generated agent files for manual cleanup. Generated command files carry
-# a marker, and each CLI's install step prunes its own.
+# Generated agent and command files carry a marker naming their source, and
+# each CLI's install step prunes the marked files whose source is gone. Here
+# setup removes older, unmarked files: the agents listed in RETIRED_AGENTS and
+# unchanged manifest copies in ~/.gemini/agents.
 if [ "$LINKED_ANY" = true ]; then
   echo "Pruning stale links from previous runs..."
 

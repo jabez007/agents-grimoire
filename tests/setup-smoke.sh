@@ -15,7 +15,7 @@ ln -s "$REAL_SETUP_PYTHON" "$FAKE_BIN/python3"
 mkdir -p "$FAKE_HOME/.claude"
 : >"$FAKE_HOME/.claude/CLAUDE.md"
 
-for cli in gemini claude agy codex opencode; do
+for cli in claude agy codex opencode; do
   ln -s /bin/true "$FAKE_BIN/$cli"
 done
 
@@ -249,8 +249,8 @@ for skill_name in strand-weaver api-design deployment-patterns; do
       exit 1
     }
   done
-  # Gemini finds these in ~/.agents/skills, and Antigravity no longer links
-  # into ~/.gemini/skills, so nothing duplicates them there.
+  # Setup no longer links skills into ~/.gemini/skills for Gemini CLI or
+  # Antigravity, so nothing duplicates them there.
   test ! -e "$FAKE_HOME/.gemini/skills/$skill_name"
   for skill_dir in "${LEGACY_SKILL_DIRS[@]}"; do
     test ! -e "$skill_dir/$skill_name" || {
@@ -505,14 +505,15 @@ if git -C "$PROJECT_ROOT" rev-parse --verify -q HEAD >/dev/null; then
 fi
 
 # Cleanup must honor both --only and --skip, including Antigravity's alias.
-# Unselected stale links must survive. ~/.gemini/skills belongs to Gemini
-# alone, so only a Gemini run prunes it.
+# Unselected stale links must survive. Setup no longer configures Gemini CLI,
+# so it leaves the links earlier runs put in ~/.gemini/skills and
+# ~/.gemini/commands alone, and rejects the name.
 STALE_SKILL_DIRS=(
   "$FAKE_HOME/.claude/skills"
   "$FAKE_HOME/.agents/skills"
 )
 GEMINI_SKILLS_DIR="$FAKE_HOME/.gemini/skills"
-mkdir -p "$GEMINI_SKILLS_DIR"
+mkdir -p "$GEMINI_SKILLS_DIR" "$FAKE_HOME/.gemini/commands"
 for skill_dir in "${STALE_SKILL_DIRS[@]}" "$GEMINI_SKILLS_DIR"; do
   ln -s "$PROJECT_ROOT/skills/retired-skill" "$skill_dir/retired-skill"
 done
@@ -523,17 +524,12 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/prune-only.out" 2>&1
 test ! -L "$FAKE_HOME/.claude/skills/retired-skill"
 test ! -L "$FAKE_HOME/.claude/skills/old-unslop-name"
-for skill_dir in "${STALE_SKILL_DIRS[@]:1}" "$GEMINI_SKILLS_DIR"; do
-  test -L "$skill_dir/retired-skill"
-done
-test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
+test -L "$FAKE_HOME/.agents/skills/retired-skill"
 test -L "$RETIRED_AGENT/retired-agent.md"
 
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --skip=gemini,antigravity none >"$TEST_ROOT/prune-skip.out" 2>&1
+  "$PROJECT_ROOT/setup.sh" --skip=antigravity none >"$TEST_ROOT/prune-skip.out" 2>&1
 test ! -L "$FAKE_HOME/.agents/skills/retired-skill"
-test -L "$GEMINI_SKILLS_DIR/retired-skill"
-test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
 test -L "$RETIRED_AGENT/retired-agent.md"
 
 # Antigravity reads the shared folder, so an Antigravity-only run prunes it.
@@ -541,30 +537,33 @@ ln -s "$PROJECT_ROOT/skills/retired-skill" "$FAKE_HOME/.agents/skills/retired-sk
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/prune-agy.out" 2>&1
 test ! -L "$FAKE_HOME/.agents/skills/retired-skill"
-test -L "$GEMINI_SKILLS_DIR/retired-skill"
 test ! -L "$RETIRED_AGENT/retired-agent.md"
+test -L "$GEMINI_SKILLS_DIR/retired-skill"
 test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
-HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/prune-gemini.out" 2>&1
-test ! -L "$GEMINI_SKILLS_DIR/retired-skill"
-test ! -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
+for gemini_option in --only=gemini --skip=gemini; do
+  if HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+    "$PROJECT_ROOT/setup.sh" "$gemini_option" none >"$TEST_ROOT/gemini-name.out" 2>&1; then
+    echo "setup smoke test failed: setup accepted $gemini_option" >&2
+    exit 1
+  fi
+  grep -Fq "Error: unknown CLI 'gemini'." "$TEST_ROOT/gemini-name.out"
+done
+rm "$GEMINI_SKILLS_DIR/retired-skill" "$FAKE_HOME/.gemini/commands/retired-command.toml"
 
-# 'gemini skills link' names links after the frontmatter name, which can differ
-# from the directory. Prune keeps those links but still removes stale renames.
-# Gemini setup links prd itself only while ~/.agents/skills lacks it.
+# Gemini CLI's 'gemini skills link' named links after the frontmatter name,
+# which can differ from the directory. Prune keeps those links but still
+# removes stale renames.
 PRD_FRONTMATTER_NAME=$(sed -nE 's/^name:[[:space:]]*//p' \
   "$PROJECT_ROOT/skills/product-requirements-document/SKILL.md" | head -n1)
 test "$PRD_FRONTMATTER_NAME" != product-requirements-document
-unlink "$FAKE_HOME/.agents/skills/product-requirements-document"
 ln -s "$PROJECT_ROOT/skills/product-requirements-document" \
-  "$GEMINI_SKILLS_DIR/$PRD_FRONTMATTER_NAME"
-ln -s "$PROJECT_ROOT/skills/tdd" "$GEMINI_SKILLS_DIR/old-tdd-name"
+  "$FAKE_HOME/.agents/skills/$PRD_FRONTMATTER_NAME"
+ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.agents/skills/old-tdd-name"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=gemini none >"$TEST_ROOT/prune-frontmatter.out" 2>&1
-test -L "$GEMINI_SKILLS_DIR/$PRD_FRONTMATTER_NAME"
-test ! -L "$GEMINI_SKILLS_DIR/old-tdd-name"
-ln -s "$PROJECT_ROOT/skills/product-requirements-document" \
-  "$FAKE_HOME/.agents/skills/product-requirements-document"
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/prune-frontmatter.out" 2>&1
+test -L "$FAKE_HOME/.agents/skills/$PRD_FRONTMATTER_NAME"
+test ! -L "$FAKE_HOME/.agents/skills/old-tdd-name"
+rm "$FAKE_HOME/.agents/skills/$PRD_FRONTMATTER_NAME"
 
 # Every direct skill-link destination must preserve real directories and files
 # without nesting a link or claiming an unqualified successful installation.
@@ -965,17 +964,12 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 test ! -e "$GEMINI_WRAPPER"
 test ! -e "$AGY_WRAPPER"
 
-# GEMINI.md without the marker is the user's, and a Gemini-only run no longer
-# writes the file.
+# GEMINI.md without the marker is the user's.
 printf '%s\n' '# Personal Gemini instructions' >"$GEMINI_WRAPPER"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/agy-migrate-personal.out" 2>&1
 test "$(cat "$GEMINI_WRAPPER")" = '# Personal Gemini instructions'
 rm "$GEMINI_WRAPPER" "$AGY_WRAPPER"
-HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  "$PROJECT_ROOT/setup.sh" --only=gemini faolan >"$TEST_ROOT/gemini-activate.out" 2>&1
-test ! -e "$GEMINI_WRAPPER"
-test ! -e "$AGY_WRAPPER"
 
 # Antigravity truncates a rule file past 24,000 bytes, which would cut the
 # authority policy off the end of its wrapper. Keep every soul's wrapper well
@@ -1316,61 +1310,6 @@ HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
 test "$(wc -l <"$OCR_INSTALL_LOG")" -eq 1
 grep -Fq 'Installing the optional Gitleaks scanner' "$TEST_ROOT/review-security.out"
 unlink "$FAKE_BIN/python3"
-
-# Gemini also reads ~/.agents/skills, so Gemini setup links only the skills
-# missing there. Without a terminal on stdin, it consents to the skill-link
-# prompt rather than hanging on it.
-GEMINI_ARGS_LOG="$TEST_ROOT/gemini-args.log"
-unlink "$FAKE_BIN/gemini"
-cat >"$FAKE_BIN/gemini" <<EOF
-#!/bin/sh
-printf '%s\n' "\$*" >>"$GEMINI_ARGS_LOG"
-EOF
-chmod +x "$FAKE_BIN/gemini"
-run_gemini_setup() {
-  : >"$GEMINI_ARGS_LOG"
-  HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-    "$PROJECT_ROOT/setup.sh" --only=gemini none </dev/null >"$TEST_ROOT/gemini-$1.out" 2>&1
-}
-
-# The collision test left a personal unslop skill and a plain tdd file in
-# ~/.agents/skills. Neither is this repository's skill, so Gemini links both.
-run_gemini_setup personal
-test "$(cat "$GEMINI_ARGS_LOG")" = "skills link --consent $PROJECT_ROOT/skills/tdd
-skills link --consent $PROJECT_ROOT/skills/unslop"
-rm -r "$FAKE_HOME/.agents/skills/unslop" "$FAKE_HOME/.agents/skills/tdd"
-ln -s "$PROJECT_ROOT/skills/unslop" "$FAKE_HOME/.agents/skills/unslop"
-ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.agents/skills/tdd"
-
-# Every skill is already in ~/.agents/skills: link nothing, and remove the
-# links earlier Gemini and Antigravity runs left in ~/.gemini/skills.
-ln -sfn "$PROJECT_ROOT/skills/product-requirements-document" "$GEMINI_SKILLS_DIR/prd"
-ln -sfn "$PROJECT_ROOT/skills/product-requirements-document" \
-  "$GEMINI_SKILLS_DIR/product-requirements-document"
-ln -sfn "$PROJECT_ROOT/skills/tdd" "$GEMINI_SKILLS_DIR/tdd"
-run_gemini_setup covered
-if grep -Fq 'skills link' "$GEMINI_ARGS_LOG"; then
-  echo "setup smoke test failed: Gemini linked skills already in ~/.agents/skills" >&2
-  exit 1
-fi
-grep -Fq 'Skipping tdd: already in ~/.agents/skills.' "$TEST_ROOT/gemini-covered.out"
-test ! -L "$GEMINI_SKILLS_DIR/prd"
-test ! -L "$GEMINI_SKILLS_DIR/product-requirements-document"
-test ! -L "$GEMINI_SKILLS_DIR/tdd"
-
-# One skill missing: link only that skill.
-unlink "$FAKE_HOME/.agents/skills/tdd"
-run_gemini_setup partial
-test "$(cat "$GEMINI_ARGS_LOG")" = "skills link --consent $PROJECT_ROOT/skills/tdd"
-ln -s "$PROJECT_ROOT/skills/tdd" "$FAKE_HOME/.agents/skills/tdd"
-
-# None there: link the whole directory in one call, so one prompt covers all.
-mv "$FAKE_HOME/.agents/skills" "$FAKE_HOME/.agents/skills.aside"
-run_gemini_setup uncovered
-test "$(cat "$GEMINI_ARGS_LOG")" = "skills link --consent $PROJECT_ROOT/skills"
-mv "$FAKE_HOME/.agents/skills.aside" "$FAKE_HOME/.agents/skills"
-rm "$FAKE_BIN/gemini"
-ln -s /bin/true "$FAKE_BIN/gemini"
 
 PARANOID_REVIEWER="$PROJECT_ROOT/agents/paranoid-reviewer.md"
 grep -Fq 'A failure or unavailable tool in one phase does not prevent later phases' "$PARANOID_REVIEWER"

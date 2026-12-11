@@ -8,7 +8,7 @@
 #   setup.sh none                 # leave the current personality unchanged
 #   setup.sh disconnect           # remove this repository's soul links
 #   setup.sh --only=claude        # configure only the listed CLIs
-#   setup.sh --skip=gemini none   # configure everything except the listed CLIs
+#   setup.sh --skip=opencode none # configure everything except the listed CLIs
 #   setup.sh --install-beads none # explicitly install/update the optional bd CLI
 #   setup.sh --install-review-tools none # install supported reviewer tools
 #   setup.sh --install-security-tools none # install the optional Gitleaks scanner
@@ -21,7 +21,7 @@
 #   setup.sh --install-tokeneconomizer --with-tokeneconomizer none # install and enable TokenEconomizer
 #   setup.sh --only=codex --install-human-oversight-tools none # add optional human oversight tools
 #
-# CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi, poly.
+# CLI names: claude, antigravity (alias: agy), codex, opencode, pi, poly.
 # --only and --skip accept comma-separated lists and cannot be combined.
 # Codex setup always configures Approve for me with the workspace-write sandbox.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
@@ -378,7 +378,7 @@ migrate_gemini_wrapper() {
 }
 
 # Both of these filter on soul_row_enabled, like the linking does: under
-# '--only=claude' a Gemini link is not this run's to report on or to remove.
+# '--only=claude' a Codex wrapper is not this run's to report on or to remove.
 # Unfiltered, the menu would offer a disconnect that then deleted links for CLIs
 # the run was explicitly told to leave alone. The shared AGENTS.md row is always
 # in scope, so disconnect removes exactly what activation would have written.
@@ -407,8 +407,9 @@ disconnect_project_souls() {
 }
 
 # Succeed when a directory holds a skill whose frontmatter name is the given
-# name. 'gemini skills link' names its links this way, so a link named after
-# the frontmatter is current even when the directory has another name.
+# name. Gemini CLI's 'gemini skills link' named its links this way, and such a
+# link still resolves to its skill, so it is current even when the directory
+# has another name.
 is_skill_named() {
   local skill_dir="$1"
   local name="$2"
@@ -1013,10 +1014,10 @@ parse_cli_list() {
     [ -n "$name" ] || continue
     case "$name" in
     agy | antigravity) normalized="antigravity" ;;
-    gemini | claude | codex | opencode | pi | poly) normalized="$name" ;;
+    claude | codex | opencode | pi | poly) normalized="$name" ;;
     *)
       echo "Error: unknown CLI '$name'." >&2
-      echo "Valid names: gemini, claude, antigravity (alias: agy), codex, opencode, pi, poly" >&2
+      echo "Valid names: claude, antigravity (alias: agy), codex, opencode, pi, poly" >&2
       exit 1
       ;;
     esac
@@ -1183,7 +1184,7 @@ cli_enabled() {
 # Run a callback for each installed client admitted by --only/--skip.
 for_selected_client() {
   local callback="$1" selected_cli
-  for selected_cli in codex gemini claude antigravity opencode pi poly; do
+  for selected_cli in codex claude antigravity opencode pi poly; do
     cli_enabled "$selected_cli" || continue
     client_present "$selected_cli" || continue
     "$callback" "$selected_cli"
@@ -1195,7 +1196,7 @@ if [ "${#OVERSIGHT_ARGS[@]}" -gt 0 ]; then
   select_oversight_client() { oversight_clients+=(--client "$1"); }
   if [ "${OVERSIGHT_ARGS[0]}" = remove ]; then
     # Skill links can be removed after the harness binary has been uninstalled.
-    for oversight_client in codex gemini claude antigravity opencode pi poly; do
+    for oversight_client in codex claude antigravity opencode pi poly; do
       if cli_enabled "$oversight_client"; then
         select_oversight_client "$oversight_client"
       fi
@@ -1222,7 +1223,7 @@ report_no_selected_cli() {
   elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
     echo "Error: no supported Agent CLI found in PATH after skipping ${SKIP_CLIS[*]}." >&2
   else
-    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode, pi, poly) found in PATH." >&2
+    echo "Error: No supported Agent CLI (claude, agy, codex, opencode, pi, poly) found in PATH." >&2
     echo "Please install at least one supported CLI to link these skills." >&2
   fi
 }
@@ -1875,9 +1876,8 @@ fi
 LINKED_ANY=false
 SKIPPED_SKILLS=0
 
-# 5.0 Shared skills. Runs before the CLI blocks: Gemini links only the skills
-# the shared folder lacks, and the other blocks remove their old links only
-# for skills the shared folder holds.
+# 5.0 Shared skills. Runs before the CLI blocks, which remove their old links
+# only for skills the shared folder holds.
 if uses_shared_skills && [ -d "$SKILLS_DIR" ]; then
   echo "Linking skills to ~/.agents/skills..."
   link_skills_into "$SHARED_SKILLS_DIR"
@@ -1933,87 +1933,6 @@ EOF
   fi
 
   install_command_skills "$HOME/.codex/skills"
-fi
-
-# 5.2 Gemini CLI (Skills & Agents)
-if cli_enabled gemini && command -v gemini &>/dev/null; then
-  echo "Configuring Gemini CLI..."
-
-  # Link Skills
-  echo "Linking skills from: $SKILLS_DIR"
-  # Gemini also reads ~/.agents/skills, where section 5.0 links these skills.
-  # A skill in both places makes Gemini report a conflict on every start, so
-  # link only the skills ~/.agents/skills lacks, and remove links an earlier
-  # run left in ~/.gemini/skills for the rest. Earlier Antigravity runs also
-  # linked skills there under the directory name. Where that differs from the
-  # frontmatter name, the link duplicates Gemini's own, so remove it as well.
-  gemini_skills=()
-  skill_count=0
-  for skill in "$SKILLS_DIR"/*; do
-    [ -f "$skill/SKILL.md" ] || continue
-    skill_count=$((skill_count + 1))
-    skill_base=$(basename "$skill")
-    skill_name=$(extract_frontmatter_value "$skill/SKILL.md" name)
-    skill_name=${skill_name:-$skill_base}
-    gemini_stale_links=()
-    if [ "$skill_base" != "$skill_name" ]; then
-      gemini_stale_links+=("$HOME/.gemini/skills/$skill_base")
-    fi
-    if is_skill_named "$HOME/.agents/skills/$skill_base" "$skill_name"; then
-      echo "  Skipping $skill_name: already in ~/.agents/skills."
-      gemini_stale_links+=("$HOME/.gemini/skills/$skill_name")
-    else
-      gemini_skills+=("$skill")
-    fi
-    for gemini_skill_link in ${gemini_stale_links[@]+"${gemini_stale_links[@]}"}; do
-      if [ -L "$gemini_skill_link" ] && [ "$gemini_skill_link" -ef "$skill" ]; then
-        rm -f "$gemini_skill_link" && echo "    removed: $gemini_skill_link"
-      fi
-    done
-  done
-
-  # 'gemini skills link' asks for security confirmation once per call. Link
-  # the whole directory in one call when no skill was skipped. Without a
-  # terminal on stdin nothing can answer, and setup hangs. A caller who runs
-  # setup without a terminal has already chosen to link these skills, so pass
-  # --consent.
-  gemini_consent=""
-  if [ ! -t 0 ] && [ "${#gemini_skills[@]}" -gt 0 ]; then
-    echo "  No terminal on stdin; passing --consent to gemini skills link."
-    gemini_consent=--consent
-  fi
-  if [ "$skill_count" -gt 0 ] && [ "${#gemini_skills[@]}" -eq "$skill_count" ]; then
-    gemini_skills=("$SKILLS_DIR")
-  fi
-  gemini_link_failed=false
-  for skill in ${gemini_skills[@]+"${gemini_skills[@]}"}; do
-    gemini skills link $gemini_consent "$skill" || gemini_link_failed=true
-  done
-  if [ "$gemini_link_failed" = true ]; then
-    echo "  Warning: Failed to link skills to Gemini."
-  elif [ "${#gemini_skills[@]}" -gt 0 ]; then
-    echo "  Successfully linked skills to Gemini."
-    LINKED_ANY=true
-  fi
-
-  # Link Commands
-  GEMINI_COMMANDS_HOME="$HOME/.gemini/commands"
-  if [ -d "$COMMANDS_DIR" ]; then
-    echo "Linking commands to: $GEMINI_COMMANDS_HOME"
-    mkdir -p "$GEMINI_COMMANDS_HOME"
-    # Link each command file individually to allow other local commands to exist
-    for cmd_file in "$COMMANDS_DIR"/*.toml; do
-      if [ -f "$cmd_file" ]; then
-        ln -sfv "$cmd_file" "$GEMINI_COMMANDS_HOME/$(basename "$cmd_file")"
-        LINKED_ANY=true
-      fi
-    done
-    echo "  Successfully linked commands to Gemini."
-  fi
-
-  # Antigravity also reads ~/.gemini/agents, and rejects an agent whose tools it
-  # does not know, so Gemini-format agents there would break Antigravity.
-  echo "  Skipping agents: Antigravity also reads ~/.gemini/agents."
 fi
 
 # 5.3 Claude Code (Anthropic)
@@ -2401,7 +2320,8 @@ fi
 # Generated agent and command files carry a marker naming their source, and
 # each CLI's install step prunes the marked files whose source is gone. Here
 # setup removes older, unmarked files: the agents listed in RETIRED_AGENTS and
-# unchanged manifest copies in ~/.gemini/agents.
+# unchanged manifest copies in ~/.gemini/agents. Setup no longer configures
+# Gemini CLI, so it leaves ~/.gemini/skills and ~/.gemini/commands alone.
 if [ "$LINKED_ANY" = true ]; then
   echo "Pruning stale links from previous runs..."
 
@@ -2419,13 +2339,10 @@ if [ "$LINKED_ANY" = true ]; then
   if cli_enabled opencode && command -v opencode &>/dev/null; then
     prune_retired_agents "$HOME/.config/opencode/agents" .md
   fi
-  if cli_enabled gemini && command -v gemini &>/dev/null; then
-    prune_project_links "$HOME/.gemini/skills"
-    prune_project_links "$HOME/.gemini/commands"
-    prune_retired_agents "$HOME/.gemini/agents" .md
-    prune_agent_copies "$HOME/.gemini/agents"
-  fi
   if cli_enabled antigravity && command -v agy &>/dev/null; then
+    # Earlier Gemini CLI runs left agents in ~/.gemini/agents, which
+    # Antigravity also reads.
+    prune_retired_agents "$HOME/.gemini/agents" .md
     prune_agent_copies "$HOME/.gemini/agents"
     # Runs before the stale-link loop below, so that loop can then remove
     # the emptied agent directory.

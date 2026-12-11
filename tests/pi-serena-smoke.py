@@ -153,12 +153,11 @@ class SetupTests(unittest.TestCase):
         self.assertTrue((self.pi / "mcp.json").exists())
 
     def test_all_selected_clients_receive_serena(self):
-        for cli in ("codex", "claude", "gemini", "agy", "opencode"):
+        for cli in ("codex", "claude", "agy", "opencode"):
             self.stub(cli)
         self.setup("--with-serena", "none")
         paths = {
             ".claude.json": "mcpServers",
-            ".gemini/settings.json": "mcpServers",
             ".gemini/config/mcp_config.json": "mcpServers",
             ".config/opencode/opencode.json": "mcp",
             ".pi/agent/mcp.json": "mcpServers",

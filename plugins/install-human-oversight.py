@@ -68,7 +68,6 @@ NATIVE_CLIENTS = ("claude", "codex")
 # These clients all read ~/.agents/skills, so one link there serves them all.
 SHARED_SKILL_CLIENTS = ("codex", "antigravity", "opencode", "pi", "poly")
 SKILL_CLIENTS = ("claude", *SHARED_SKILL_CLIENTS)
-CLIENTS = (*SKILL_CLIENTS, "gemini")
 RECEIPT = ".agents-grimoire.json"
 BUNDLE_FORMAT = 1
 
@@ -396,7 +395,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("fetch", "install", "remove"))
     parser.add_argument("tools")
-    parser.add_argument("--client", action="append", choices=CLIENTS, default=[])
+    parser.add_argument("--client", action="append", choices=SKILL_CLIENTS, default=[])
     args = parser.parse_args()
     if args.action == "fetch" and args.client:
         parser.error(

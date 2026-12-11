@@ -49,7 +49,6 @@ links at the destination and reports conflicts.
 | Pi | Standalone or switch harness | `~/.agents/skills/` | Reads it whatever `PI_CODING_AGENT_DIR` is |
 | Pi Poly Agent | Standalone or switch harness | `~/.agents/skills/` | Its Pi reads the shared links |
 | OpenCode | Standalone or switch harness | `~/.agents/skills/` | Also reads `~/.claude/skills/` and keeps the `~/.agents/skills/` copy of a duplicate |
-| Gemini CLI | Standalone or switch harness | No direct registration | Discovers both skills from `~/.agents/skills/` |
 | Antigravity | Standalone or switch harness | `~/.agents/skills/` | Reads the shared links |
 
 Earlier versions linked OpenCode's and Pi's skills into `~/.config/opencode/skills/`
@@ -58,10 +57,9 @@ link there that points at the managed skill, and keeps anything else.
 
 `--only` and `--skip` select which registrations setup writes. Other harnesses
 may discover the same links when they read a shared directory. For example, a
-Codex-only install can make Hunk and Archify visible in Gemini CLI. Catalog
+Codex-only install can make Hunk and Archify visible in OpenCode and Pi. Catalog
 discovery confirms visibility. The [evaluation](human-oversight-evaluation.md#validation-record)
-records which workflows were exercised. [Gemini skill discovery](https://geminicli.com/docs/cli/skills/)
-· [OpenCode skill discovery](https://opencode.ai/docs/skills/)
+records which workflows were exercised. [OpenCode skill discovery](https://opencode.ai/docs/skills/)
 · [Pi skill discovery](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md)
 
 From any shell, use Floorplan's Node scripts and workflow specification, Hunk's

@@ -341,12 +341,14 @@ else:
         self.assertNotIn("Code intelligence setup complete", result.stdout)
         self.assertEqual(json.loads(path.read_text())["mcpServers"]["codebase-memory"], {"enabled": True})
 
-    def test_bundle_registers_all_six_clients(self):
+    def test_bundle_registers_every_client_but_gemini(self):
         for cli in ("codex", "claude", "gemini", "agy"):
             self.stub(cli)
         self.stub("pi", 'echo "pi mcp add <server>"')
         self.setup("--install-code-intelligence-tools", "none")
-        for name, key in ((".claude.json", "mcpServers"), (".gemini/settings.json", "mcpServers"),
+        # Setup no longer configures Gemini CLI, even when it is installed.
+        self.assertFalse((self.home / ".gemini/settings.json").exists())
+        for name, key in ((".claude.json", "mcpServers"),
                           (".gemini/config/mcp_config.json", "mcpServers"),
                           (".config/opencode/opencode.json", "mcp"), (".pi/agent/mcp.json", "mcpServers")):
             self.assertEqual(set(json.loads((self.home / name).read_text())[key]), {"serena", "codebase-memory"})
@@ -417,7 +419,6 @@ class ConfigTests(Fixture):
     def test_existing_invalid_transport_is_rejected_without_writes(self):
         formats = (
             ("claude", ".claude.json", "mcpServers"),
-            ("gemini", ".gemini/settings.json", "mcpServers"),
             ("antigravity", ".gemini/config/mcp_config.json", "mcpServers"),
             ("pi", ".pi/agent/mcp.json", "mcpServers"),
             ("codex", ".codex/config.toml", "mcp_servers"),
@@ -457,8 +458,8 @@ class ConfigTests(Fixture):
                 {"type": "http", "url": "https://example.invalid/mcp"},
                 {"type": "sse", "url": "https://example.invalid/events"},
             ]),
-            ("gemini", ".gemini/settings.json", "mcpServers", [
-                {"httpUrl": "https://example.invalid/mcp"},
+            ("antigravity", ".gemini/config/mcp_config.json", "mcpServers", [
+                {"url": "https://example.invalid/mcp"},
             ]),
             ("opencode", ".config/opencode/opencode.json", "mcp", [
                 {"type": "local", "command": ["custom", ""], "enabled": False},

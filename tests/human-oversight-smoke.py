@@ -131,7 +131,7 @@ class Setup(unittest.TestCase):
             "CODEX_HOME": str(self.home / "custom codex"),
             "PI_CODING_AGENT_DIR": str(self.home / "custom pi"),
         }
-        programs = ("git", "claude", "codex", "opencode", "pi", "gemini", "agy")
+        programs = ("git", "claude", "codex", "opencode", "pi", "agy")
         for program in programs:
             path = self.bin / program
             path.write_text(f"#!{sys.executable}\n" + STUB, encoding="utf-8")
@@ -175,9 +175,9 @@ class Setup(unittest.TestCase):
         config.parent.mkdir()
         config.write_text('model = "personal"\n')
         result = self.run_setup(
-            "--only=claude,codex,pi,gemini", "--install-human-oversight-tools", "none"
+            "--only=claude,codex,pi", "--install-human-oversight-tools", "none"
         )
-        self.assertIn("gemini: floorplan registration is unsupported", result)
+        self.assertIn("pi: floorplan registration is unsupported", result)
         self.assertIn("Hunk review requires", result)
         self.assertIn("Node.js 18", result)
         # Codex and Pi share ~/.agents/skills; Claude Code has its own folder.
@@ -202,7 +202,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(config.read_text(), 'model = "personal"\n')
         call_count = len(self.calls())
         self.run_setup(
-            "--install-human-oversight-tools", "--skip", "opencode,gemini,agy"
+            "--install-human-oversight-tools", "--skip", "opencode,agy"
         )
         self.assertFalse(
             any(

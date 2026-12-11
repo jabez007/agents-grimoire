@@ -1,7 +1,8 @@
 # Agents Grimoire
 
 Agents, skills, souls, and commands for AI coding CLIs, kept in one repository.
-`setup.sh` installs them into Gemini CLI, Claude Code, Antigravity, Codex, OpenCode, and Pi.
+`setup.sh` installs them into Claude Code, Antigravity, Codex, OpenCode, Pi, and Pi Poly
+Agent.
 
 ## What's here
 
@@ -79,8 +80,8 @@ CLIs.
 
 `none` leaves existing soul configuration unchanged. `disconnect` removes the
 instruction files setup manages: soul symlinks that point into this repository, the
-Claude, Codex, Gemini, OpenCode, Pi, and Poly wrappers that setup generated, and
-`~/.agents/AGENTS.md`. The Claude, Codex, Gemini, Pi, and Poly wrappers also carry the
+Claude, Codex, Antigravity, OpenCode, Pi, and Poly wrappers that setup generated, and
+`~/.agents/AGENTS.md`. The Claude, Codex, Antigravity, Pi, and Poly wrappers also carry the
 engineering baseline and authority policy, so those go too. Rerun setup with
 `none` to restore them without a soul. `disconnect` preserves unrelated regular
 files and symlinks, and leaves hooks and MCP registrations in place.
@@ -93,11 +94,11 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ```bash
 ./setup.sh --only=claude              # configure Claude Code and nothing else
 ./setup.sh --only=claude,codex none   # several at once, leaving the soul unchanged
-./setup.sh --skip=gemini none         # everything except Gemini
+./setup.sh --skip=opencode none       # everything except OpenCode
 ```
 
-Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex`, `opencode`, `pi`, and
-`poly` for [Pi Poly Agent](#pi-poly-agent).
+Valid names are `claude`, `antigravity` (alias `agy`), `codex`, `opencode`, `pi`, and `poly`
+for [Pi Poly Agent](#pi-poly-agent).
 Both flags take comma-separated lists and cannot be combined. The
 [optional tools](#optional-tools) add their own flags.
 
@@ -105,7 +106,6 @@ Both flags take comma-separated lists and cannot be combined. The
 
 | CLI | Soul | Skills | Agents | Commands |
 | :--- | :--- | :--- | :--- | :--- |
-| Gemini CLI | None | Gemini skill linker | None, see [pruning](#pruning) | `~/.gemini/commands/` |
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
 | Antigravity CLI | `~/.gemini/config/AGENTS.md` | `~/.agents/skills/` | `~/.gemini/config/agents/` | `~/.gemini/antigravity-cli/skills/`, as skills |
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | `~/.codex/skills/`, as skills |
@@ -269,7 +269,8 @@ separately, then run:
 Setup copies the baseline, soul, and authority policy into `~/.pi/agent/AGENTS.md`, using the
 same refresh and preservation rules as Codex. It converts commands into [prompt templates](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/prompt-templates.md),
 including `/commit`. Templates ask Pi to run the Git context commands because Pi
-does not execute Gemini's `!{command}` substitutions. Arguments use `$ARGUMENTS`.
+does not execute the `!{command}` substitutions in the command source. Arguments use
+`$ARGUMENTS`.
 
 Set `PI_CODING_AGENT_DIR` to use another agent directory. Setup uses it for instructions,
 skills, prompts, and MCP configuration. Run `/reload` in Pi after setup.
@@ -326,16 +327,7 @@ still advertises them automatically despite those fields. The authority policy t
 the agent to wait for invocation, but this is not native enforcement. Setup adds no
 permission workaround.
 
-### Gemini CLI and Antigravity
-
-Setup links Gemini skills with `gemini skills link`, which asks for security
-confirmation. When stdin is not a terminal, no one can answer that prompt, so setup
-passes `--consent` instead of waiting. Run setup from a terminal to answer it yourself.
-
-Gemini also reads skills from `~/.agents/skills/`. If a skill is in both places, Gemini
-reports a conflict every time it starts. So setup fills the shared folder first, then
-links into Gemini only the skills that `~/.agents/skills/` doesn't already have. It also
-removes links that earlier runs left in `~/.gemini/skills/` for skills now found there.
+### Antigravity
 
 Setup generates `~/.gemini/config/AGENTS.md` for Antigravity with copies of the
 baseline, the soul, and the authority policy, the same way it does for Codex, because
@@ -343,11 +335,11 @@ Antigravity's import syntax differs from Claude's. Rerun setup after editing a s
 the baseline, or the policy. Antigravity truncates a global rule file at 24,000 bytes,
 and the smoke test keeps every soul's file under that.
 
-Earlier versions wrote that file to `~/.gemini/GEMINI.md` for both CLIs. Antigravity
-reads `~/.gemini/GEMINI.md` as well as its own file, so it would load the policies
-twice. When Antigravity is selected, setup removes a `GEMINI.md` it generated and
-keeps one you wrote. A run without a soul argument moves the soul that file recorded
-to the new file. Gemini CLI no longer gets global instructions from setup.
+Earlier versions wrote that file to `~/.gemini/GEMINI.md` for Antigravity and Gemini
+CLI. Antigravity reads `~/.gemini/GEMINI.md` as well as its own file, so it would
+load the policies twice. When Antigravity is selected, setup removes a `GEMINI.md` it
+generated and keeps one you wrote. A run without a soul argument moves the soul that
+file recorded to the new file.
 
 Antigravity has no per-prompt hook event. Setup writes a `PreInvocation` hook named
 `agents-grimoire-unslop` into `~/.gemini/config/hooks.json` and leaves every other
@@ -418,8 +410,14 @@ this repository retired.
 Earlier versions copied the agent manifests into `~/.gemini/agents` for Gemini CLI.
 Antigravity reads that directory too, and it won't start an agent whose manifest names
 a tool it doesn't know, which every Gemini manifest did. Setup no longer installs
-agents there. A Gemini or Antigravity run deletes each file there that matches a
-committed version of its manifest byte for byte, and keeps files you edited.
+agents there. An Antigravity run deletes each file there that matches a committed
+version of its manifest byte for byte, or a retired agent's, and keeps files you
+edited.
+
+Setup no longer configures Gemini CLI, and `--only` and `--skip` reject the name.
+Earlier runs linked skills into `~/.gemini/skills/` and commands into
+`~/.gemini/commands/`, and registered MCP servers in `~/.gemini/settings.json`. Setup
+leaves those in place. Delete them yourself if you no longer use Gemini CLI.
 
 Earlier versions also wrote each Antigravity agent as
 `~/.gemini/antigravity/agents/<name>/agent.json` with a link to its manifest. The
@@ -451,7 +449,6 @@ The MCP registrations below use these user configuration files:
 | :--- | :--- | :--- |
 | Claude Code | `~/.claude.json` | `claude-code` |
 | Codex | `$CODEX_HOME/config.toml`, default `~/.codex/config.toml` | `codex` |
-| Gemini CLI | `~/.gemini/settings.json` | `ide` |
 | Antigravity CLI | `~/.gemini/config/mcp_config.json` | `antigravity` |
 | OpenCode | `~/.config/opencode/opencode.json` | `ide` |
 | Pi | `~/.pi/agent/mcp.json`, or under `PI_CODING_AGENT_DIR` | `ide` |
@@ -625,7 +622,7 @@ managed hooks. Auto-save runs on
 `Stop`, `PreCompact`, and `SessionEnd`. Stop and SessionEnd saves run in the
 background. **In Codex, review and trust the installed hooks through `/hooks`
 before auto-save can run.** See the [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks).
-Gemini, Antigravity, OpenCode, and Pi receive MCP registration only. Setup reports
+Antigravity, OpenCode, and Pi receive MCP registration only. Setup reports
 that automatic capture is unavailable and imports none of their history.
 
 Each transcript files into its project's wing. Capture reads the working
@@ -707,7 +704,7 @@ The two flags are independent:
 - `--with-tokeneconomizer` registers that bundle through each client's native
   plugin commands. It requires Python 3.10 or newer and the installed bundle,
   or the install flag in the same invocation. It respects `--only`, `--skip`,
-  `CLAUDE_CONFIG_DIR`, and `CODEX_HOME`. Gemini, Antigravity, OpenCode, and Pi
+  `CLAUDE_CONFIG_DIR`, and `CODEX_HOME`. Antigravity, OpenCode, and Pi
   registration are skipped with an explanation. Upstream has additional client
   support, but this installer currently integrates Claude Code and Codex only.
 
@@ -791,7 +788,7 @@ For a target project you intend to adopt, review the side effects before
 authorizing Strand Weaver to run `bd init --non-interactive --quiet`: current
 Beads can create `.beads/`, update agent instructions, install hooks, and create
 a git commit in that target project. The globally linked Strand Weaver skill is the shared
-integration for Claude Code, Codex, Gemini, Antigravity, OpenCode, and Pi; this
+integration for Claude Code, Codex, Antigravity, OpenCode, and Pi; this
 setup does not run Beads' separate `bd setup <harness>` recipes in this or other
 projects. Those upstream integrations are optional and outside this repository's
 machine-provisioning contract. Neither the skill nor setup treats a configured

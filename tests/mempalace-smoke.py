@@ -89,11 +89,11 @@ chmod +x "$UV_TOOL_BIN_DIR/mempalace-mcp"
         self.assertFalse((self.home / ".config/mempalace").exists())
 
     def test_install_and_register_all_clients_without_starting_server(self):
-        for cli in ["codex", "claude", "gemini", "agy"]:
+        for cli in ["codex", "claude", "agy"]:
             self.stub(cli)
         self.stub("pi", 'echo "pi mcp add <server>"')
         self.setup("--install-mempalace", "--with-mempalace", "none")
-        for relative, key in [(".claude.json", "mcpServers"), (".gemini/settings.json", "mcpServers"),
+        for relative, key in [(".claude.json", "mcpServers"),
                               (".gemini/config/mcp_config.json", "mcpServers"),
                               (".pi/agent/mcp.json", "mcpServers"), (".config/opencode/opencode.json", "mcp")]:
             entry = json.loads((self.home / relative).read_text())[key]["mempalace"]

@@ -120,7 +120,7 @@ MemPalace 3.11.0 was exercised through real uv installation, repeat setup, and
 MCP `initialize` and `tools/list` calls in an isolated home. Codex and Claude
 recognized the generated registrations, and OpenCode 1.x connected to the server.
 Codex also recognized all three generated hooks and required explicit trust.
-Gemini, Antigravity, and Pi have configuration-fixture coverage, without live
+Antigravity and Pi have configuration-fixture coverage, without live
 client verification. These checks do not assess memory retrieval quality.
 On 2026-11-25, `tests/mempalace-native.py` passed against an installed
 `3.12.0+grimoire.1`.

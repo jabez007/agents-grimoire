@@ -83,7 +83,7 @@ def valid_server_transport(cli, entry):
                 and bool(command) and nonempty_string(command[0]))
     if "command" in entry:
         return nonempty_string(command) and string_arguments(entry.get("args", []))
-    return any(nonempty_string(entry.get(key)) for key in ("url", "httpUrl"))
+    return nonempty_string(entry.get("url"))
 
 
 def register_server(cli, integration, entry, label):

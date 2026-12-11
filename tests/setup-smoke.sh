@@ -340,6 +340,19 @@ mkdir -p "$CODEX_COMMAND_SKILLS/retired-command" "$AGY_COMMAND_SKILLS/commit"
 printf '%s\n' '---' 'name: retired-command' '---' \
   '<!-- agents-grimoire: generated from commands/retired-command.toml -->' \
   >"$CODEX_COMMAND_SKILLS/retired-command/SKILL.md"
+# A retired generated skill the user added a file to loses only setup's files.
+mkdir -p "$CODEX_COMMAND_SKILLS/retired-notes/agents"
+printf '%s\n' '---' 'name: retired-notes' '---' \
+  '<!-- agents-grimoire: generated from commands/retired-notes.toml -->' \
+  >"$CODEX_COMMAND_SKILLS/retired-notes/SKILL.md"
+printf '%s\n' 'policy:' '  allow_implicit_invocation: false' \
+  >"$CODEX_COMMAND_SKILLS/retired-notes/agents/openai.yaml"
+echo 'my notes' >"$CODEX_COMMAND_SKILLS/retired-notes/notes.md"
+# The marker counts only right after frontmatter that opens on line 1.
+mkdir -p "$CODEX_COMMAND_SKILLS/quoted-marker"
+printf '%s\n' '# My skill' '---' 'name: quoted' '---' \
+  '<!-- agents-grimoire: generated from commands/retired-command.toml -->' \
+  >"$CODEX_COMMAND_SKILLS/quoted-marker/SKILL.md"
 echo 'personal commit skill' >"$AGY_COMMAND_SKILLS/commit/SKILL.md"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=codex,agy none >"$TEST_ROOT/command-skills.out" 2>&1
@@ -376,6 +389,17 @@ if grep -Fq '!{' "$COMMIT_SKILL" || grep -Fq '{{args}}' "$COMMIT_SKILL"; then
 fi
 grep -Fqx '  allow_implicit_invocation: false' "$CODEX_COMMAND_SKILLS/commit/agents/openai.yaml"
 test ! -e "$CODEX_COMMAND_SKILLS/retired-command"
+test ! -e "$CODEX_COMMAND_SKILLS/retired-notes/SKILL.md"
+test ! -e "$CODEX_COMMAND_SKILLS/retired-notes/agents"
+test "$(cat "$CODEX_COMMAND_SKILLS/retired-notes/notes.md")" = 'my notes' || {
+  echo "setup smoke test failed: pruning a retired command skill removed the user's file" >&2
+  exit 1
+}
+test -f "$CODEX_COMMAND_SKILLS/quoted-marker/SKILL.md" || {
+  echo "setup smoke test failed: a marker outside the frontmatter claimed a personal skill" >&2
+  exit 1
+}
+rm -r "$CODEX_COMMAND_SKILLS/retired-notes" "$CODEX_COMMAND_SKILLS/quoted-marker"
 test ! -e "$FAKE_HOME/.agents/skills/commit"
 test "$(cat "$AGY_COMMAND_SKILLS/commit/SKILL.md")" = 'personal commit skill'
 grep -Fq "preserved existing $AGY_COMMAND_SKILLS/commit" "$TEST_ROOT/command-skills.out"
@@ -398,6 +422,10 @@ for COMMANDS_HOME in "$FAKE_HOME/.claude/commands" "$FAKE_HOME/.config/opencode/
   printf '%s\n' '---' 'description: "Mine"' '---' \
     '# agents-grimoire: generated from commands/retired-command.toml' \
     >"$COMMANDS_HOME/mine.md"
+  # No frontmatter on line 1, so the marker is only quoted text.
+  printf '%s\n' '# Personal prompt' 'Not YAML' \
+    '# agents-grimoire: generated from commands/retired-command.toml' \
+    >"$COMMANDS_HOME/no-frontmatter.md"
 done
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=claude,opencode none >"$TEST_ROOT/command-files.out" 2>&1
@@ -405,6 +433,10 @@ for COMMANDS_HOME in "$FAKE_HOME/.claude/commands" "$FAKE_HOME/.config/opencode/
   test ! -e "$COMMANDS_HOME/retired-command.md"
   grep -Fq "pruned (retired command): $COMMANDS_HOME/retired-command.md" "$TEST_ROOT/command-files.out"
   test -f "$COMMANDS_HOME/mine.md"
+  test -f "$COMMANDS_HOME/no-frontmatter.md" || {
+    echo "setup smoke test failed: a marker without frontmatter claimed $COMMANDS_HOME/no-frontmatter.md" >&2
+    exit 1
+  }
   # The marker sits inside the frontmatter, ahead of the closing line.
   sed -n '2,/^---$/p' "$COMMANDS_HOME/commit.md" |
     grep -Fqx '# agents-grimoire: generated from commands/commit.toml'
@@ -450,6 +482,32 @@ for AGENT_HOME in "${AGENT_HOMES[@]}"; do
       grep -Fqx '# agents-grimoire: generated from agents/journeyman.md'
   fi
 done
+
+# Antigravity documents ~/.gemini/config/agents for the user's own agents, and
+# a working link in ~/.agents/skills may be the user's own skill. Setup keeps
+# both and refreshes them once they are gone.
+AGY_AGENT="$FAKE_HOME/.gemini/config/agents/journeyman.md"
+SHARED_TDD="$FAKE_HOME/.agents/skills/tdd"
+echo 'my journeyman' >"$AGY_AGENT"
+mkdir -p "$TEST_ROOT/my-tdd"
+ln -sfn "$TEST_ROOT/my-tdd" "$SHARED_TDD"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/personal-files.out" 2>&1
+test "$(cat "$AGY_AGENT")" = 'my journeyman' || {
+  echo "setup smoke test failed: setup overwrote a personal Antigravity agent" >&2
+  exit 1
+}
+grep -Fq "preserving existing file: $AGY_AGENT" "$TEST_ROOT/personal-files.out"
+test "$(readlink "$SHARED_TDD")" = "$TEST_ROOT/my-tdd" || {
+  echo "setup smoke test failed: setup replaced a personal link in ~/.agents/skills" >&2
+  exit 1
+}
+grep -Fq "preserving existing path: $SHARED_TDD" "$TEST_ROOT/personal-files.out"
+rm "$AGY_AGENT" "$SHARED_TDD"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/personal-files-restored.out" 2>&1
+grep -Fqx '# agents-grimoire: generated from agents/journeyman.md' < <(sed -n '2,/^---$/p' "$AGY_AGENT")
+test "$(readlink "$SHARED_TDD")" = "$PROJECT_ROOT/skills/tdd"
 
 # A dangling instruction link does not establish ownership of its directory.
 # Preserve regular files, hidden files, and unrelated links during pruning.

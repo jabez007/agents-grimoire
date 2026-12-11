@@ -536,13 +536,23 @@ prune_agent_copies() {
   done
 }
 
+# Print a directory's physical path, following symlinks, or nothing when it
+# does not exist. Two paths name the same directory when these match.
+physical_dir() {
+  (cd "$1" 2>/dev/null && pwd -P)
+}
+
 # ln treats an existing real directory as a container, creating a nested link
 # instead of installing the skill. Preserve all non-symlink destinations and
-# report the collision; existing symlinks can still be refreshed normally.
+# report the collision. A link this repository made, or a broken one, is
+# refreshed. A working link to a skill elsewhere is the user's and stays.
 link_skill() {
   local source="$1" target="$2"
 
-  if [ -e "$target" ] && [ ! -L "$target" ]; then
+  if { [ -e "$target" ] && [ ! -L "$target" ]; } ||
+    { [ -L "$target" ] && [ -e "$target" ] &&
+      case "$(readlink "$target")" in "$SKILLS_DIR"/*) false ;; *) true ;; esac &&
+      [ "$(physical_dir "$target")" != "$(physical_dir "$source")" ]; }; then
     echo "Warning: Skill not linked; preserving existing path: $target" >&2
     echo "  Move that path aside and rerun setup to install: $source" >&2
     SKIPPED_SKILLS=$((SKIPPED_SKILLS + 1))
@@ -639,6 +649,8 @@ command_prompt_for_model() {
 }
 
 COMMAND_SKILL_MARKER_PREFIX='<!-- agents-grimoire: generated from commands/'
+# Codex reads this policy from a command skill's agents/openai.yaml.
+COMMAND_SKILL_POLICY=$'policy:\n  allow_implicit_invocation: false\n'
 
 # Print the source TOML named by a generated command skill's marker, or nothing
 # when the folder is not one setup generated.
@@ -646,8 +658,12 @@ command_skill_source() {
   local skill_dir="$1"
 
   [ -d "$skill_dir" ] && [ ! -L "$skill_dir" ] && [ -f "$skill_dir/SKILL.md" ] || return 0
-  sed -n 's|^<!-- agents-grimoire: generated from commands/\(.*\) -->$|\1|p' "$skill_dir/SKILL.md" |
-    head -n 1
+  # Setup writes the marker on the first line after the frontmatter, and the
+  # frontmatter opens on line 1. The same text anywhere else is the user's.
+  awk 'NR == 1 { if ($0 != "---") exit; next }
+    !closed { if ($0 == "---") closed = 1; next }
+    { if (sub(/^<!-- agents-grimoire: generated from commands\//, "") && sub(/ -->$/, "")) print; exit }' \
+    "$skill_dir/SKILL.md"
 }
 
 # Generated command and agent files carry this comment, followed by the source
@@ -668,8 +684,12 @@ generated_file_source() {
     sed -n '1s|^# agents-grimoire: generated from \([a-z]*/[^/]*\)$|\1|p' "$file"
     ;;
   *)
-    sed -n '2,/^---$/s|^# agents-grimoire: generated from \([a-z]*/[^/]*\)$|\1|p' "$file" |
-      head -n 1
+    # Count the marker only inside frontmatter that opens on line 1 and closes.
+    awk 'NR == 1 { if ($0 != "---") exit; next }
+      $0 == "---" { if (found != "") print found; exit }
+      found == "" && /^# agents-grimoire: generated from [a-z]*\/[^\/]*$/ {
+        found = $0; sub(/^# agents-grimoire: generated from /, "", found)
+      }' "$file"
     ;;
   esac
 }
@@ -699,9 +719,10 @@ prune_retired_generated_files() {
 install_command_skills() {
   local dest_dir="$1" cmd_file name skill_dir desc source
 
-  [ -d "$COMMANDS_DIR" ] || return 0
-  echo "  Installing commands as skills to: $dest_dir"
-  mkdir -p "$dest_dir"
+  if [ -d "$COMMANDS_DIR" ]; then
+    echo "  Installing commands as skills to: $dest_dir"
+    mkdir -p "$dest_dir"
+  fi
   for cmd_file in "$COMMANDS_DIR"/*.toml; do
     [ -f "$cmd_file" ] || continue
     name=$(basename "$cmd_file" .toml)
@@ -723,14 +744,25 @@ install_command_skills() {
           -e "s/{{args}}/the user's instructions/g"
     } >"$skill_dir/SKILL.md"
     # Codex reads this policy; Antigravity reads disable-model-invocation.
-    printf '%s\n' 'policy:' '  allow_implicit_invocation: false' >"$skill_dir/agents/openai.yaml"
+    printf '%s' "$COMMAND_SKILL_POLICY" >"$skill_dir/agents/openai.yaml"
     LINKED_ANY=true
   done
 
+  # Remove only the files setup wrote. Anything the user added keeps the
+  # folder, so the skill stops loading but nothing of theirs is deleted.
   for skill_dir in "$dest_dir"/*; do
     source=$(command_skill_source "$skill_dir")
     [ -n "$source" ] && [ ! -f "$COMMANDS_DIR/$source" ] || continue
-    rm -r "$skill_dir" && echo "    pruned (retired command): $skill_dir"
+    rm -f "$skill_dir/SKILL.md"
+    if [ "$(cat "$skill_dir/agents/openai.yaml" 2>/dev/null)" = "${COMMAND_SKILL_POLICY%$'\n'}" ]; then
+      rm -f "$skill_dir/agents/openai.yaml"
+    fi
+    rmdir "$skill_dir/agents" 2>/dev/null || true
+    if rmdir "$skill_dir" 2>/dev/null; then
+      echo "    pruned (retired command): $skill_dir"
+    else
+      echo "    pruned (retired command): $skill_dir/SKILL.md; kept the folder for its other files"
+    fi
   done
 }
 
@@ -2070,8 +2102,9 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         LINKED_ANY=true
       fi
     done
-    prune_retired_generated_files "$HOME/.claude/commands" commands .md
   fi
+  # Outside the guard, so the last retired command goes too.
+  prune_retired_generated_files "$HOME/.claude/commands" commands .md
 fi
 
 # 5.3 Antigravity CLI (agy)
@@ -2112,6 +2145,15 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
         escaped_agent_name=$(printf '%s' "$agent_name" | escape_yaml_double_quoted)
         escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_yaml_double_quoted)
         allowed_tools=$(allowed_antigravity_tools "$agent_file")
+        agy_agent="$AGY_AGENTS_HOME/$agent_basename.md"
+        # Antigravity documents this folder for the user's own global agents.
+        # Replace only a file setup wrote.
+        if { [ -e "$agy_agent" ] || [ -L "$agy_agent" ]; } &&
+          [ -z "$(generated_file_source "$agy_agent")" ]; then
+          echo "Warning: Antigravity agent not installed; preserving existing file: $agy_agent" >&2
+          echo "  Move that file aside and rerun setup to install: $agent_file" >&2
+          continue
+        fi
 
         {
           echo "---"
@@ -2124,7 +2166,7 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
           fi
           echo "---"
           printf '%s\n' "$agent_prompt"
-        } >"$AGY_AGENTS_HOME/$agent_basename.md"
+        } >"$agy_agent"
         LINKED_ANY=true
       fi
     done
@@ -2218,8 +2260,8 @@ EOF
         LINKED_ANY=true
       fi
     done
-    prune_retired_generated_files "$OPENCODE_HOME/commands" commands .md
   fi
+  prune_retired_generated_files "$OPENCODE_HOME/commands" commands .md
 fi
 
 # 5.5 Pi coding agent, standalone and inside Pi Poly Agent

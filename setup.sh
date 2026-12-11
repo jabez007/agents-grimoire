@@ -2115,6 +2115,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         {
           echo "---"
           echo "description: \"$escaped_cmd_desc\""
+          echo "$COMMAND_FILE_MARKER_PREFIX$cmd_basename.toml"
           if [ -n "$cmd_allowed_tools" ]; then
             echo "allowed-tools:"
             while IFS= read -r allowed_tool; do
@@ -2128,6 +2129,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         LINKED_ANY=true
       fi
     done
+    prune_retired_command_files "$HOME/.claude/commands"
   fi
 fi
 
@@ -2264,12 +2266,14 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         cat >"$OPENCODE_HOME/commands/$cmd_basename.md" <<EOF
 ---
 description: "$escaped_cmd_desc"
+$COMMAND_FILE_MARKER_PREFIX$cmd_basename.toml
 ---
 $cmd_prompt
 EOF
         LINKED_ANY=true
       fi
     done
+    prune_retired_command_files "$OPENCODE_HOME/commands"
   fi
 fi
 
@@ -2369,10 +2373,11 @@ fi
 # Runs after linking, so anything still pointing into this repository without a
 # matching source is genuinely stale rather than not-yet-created.
 #
-# Generated agents and commands (Claude, Codex, OpenCode, Gemini) are plain
-# files that look the same as ones the user wrote by hand. Setup removes the
-# agents listed in RETIRED_AGENTS and unchanged manifest copies in
-# ~/.gemini/agents, and leaves other generated files for manual cleanup.
+# Generated agents (Claude, Codex, OpenCode, Gemini) are plain files that look
+# the same as ones the user wrote by hand. Setup removes the agents listed in
+# RETIRED_AGENTS and unchanged manifest copies in ~/.gemini/agents, and leaves
+# other generated agent files for manual cleanup. Generated command files carry
+# a marker, and each CLI's install step prunes its own.
 if [ "$LINKED_ANY" = true ]; then
   echo "Pruning stale links from previous runs..."
 

@@ -370,6 +370,29 @@ cmp -s "$COMMIT_SKILL" "$AGY_COMMAND_SKILLS/commit/SKILL.md" || {
   exit 1
 }
 
+# Claude Code and OpenCode command files carry the same frontmatter marker as
+# Pi prompts. Setup removes a marked file whose command is gone and keeps an
+# unmarked one, even when its body quotes the marker.
+for COMMANDS_HOME in "$FAKE_HOME/.claude/commands" "$FAKE_HOME/.config/opencode/commands"; do
+  mkdir -p "$COMMANDS_HOME"
+  printf '%s\n' '---' 'description: "Old"' \
+    '# agents-grimoire: generated from commands/retired-command.toml' '---' 'Old' \
+    >"$COMMANDS_HOME/retired-command.md"
+  printf '%s\n' '---' 'description: "Mine"' '---' \
+    '# agents-grimoire: generated from commands/retired-command.toml' \
+    >"$COMMANDS_HOME/mine.md"
+done
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude,opencode none >"$TEST_ROOT/command-files.out" 2>&1
+for COMMANDS_HOME in "$FAKE_HOME/.claude/commands" "$FAKE_HOME/.config/opencode/commands"; do
+  test ! -e "$COMMANDS_HOME/retired-command.md"
+  grep -Fq "pruned (retired command): $COMMANDS_HOME/retired-command.md" "$TEST_ROOT/command-files.out"
+  test -f "$COMMANDS_HOME/mine.md"
+  # The marker sits inside the frontmatter, ahead of the closing line.
+  sed -n '2,/^---$/p' "$COMMANDS_HOME/commit.md" |
+    grep -Fqx '# agents-grimoire: generated from commands/commit.toml'
+done
+
 # A dangling instruction link does not establish ownership of its directory.
 # Preserve regular files, hidden files, and unrelated links during pruning.
 RETIRED_AGENT="$FAKE_HOME/.gemini/antigravity/agents/retired-agent"

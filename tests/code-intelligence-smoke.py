@@ -460,6 +460,8 @@ class ConfigTests(Fixture):
             ]),
             ("antigravity", ".gemini/config/mcp_config.json", "mcpServers", [
                 {"url": "https://example.invalid/mcp"},
+                # Antigravity still accepts its legacy key for a remote server.
+                {"serverUrl": "https://example.invalid/mcp"},
             ]),
             ("opencode", ".config/opencode/opencode.json", "mcp", [
                 {"type": "local", "command": ["custom", ""], "enabled": False},

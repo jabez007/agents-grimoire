@@ -83,7 +83,9 @@ def valid_server_transport(cli, entry):
                 and bool(command) and nonempty_string(command[0]))
     if "command" in entry:
         return nonempty_string(command) and string_arguments(entry.get("args", []))
-    return nonempty_string(entry.get("url"))
+    # Antigravity still accepts its legacy serverUrl key for a remote server.
+    remote_keys = ("url", "serverUrl") if cli == "antigravity" else ("url",)
+    return any(nonempty_string(entry.get(key)) for key in remote_keys)
 
 
 def register_server(cli, integration, entry, label):

@@ -314,15 +314,15 @@ Python 3, keeps your other settings, and backs up the file before changing it. I
 leaves an `opencode.jsonc` or an unparseable file alone and prints the paths to add
 yourself.
 
-Setup supports OpenCode 1.x. Update an old installation before investigating
-compatibility issues. OpenCode 2 is not yet supported: a tested beta ignored the
-global `instructions` list, so the baseline and authority policy would not load.
-Skill invocation does work there. See [Maintaining](docs/maintaining.md#opencode-2)
-for the verified versions.
+Setup supports OpenCode 1.x and OpenCode 2.5.1 or newer. OpenCode 2 reads the 1.x
+configuration that setup writes, including the `instructions` list and MCP entries, and loads the
+generated agents and commands. Update an old installation before investigating
+compatibility issues. See [Maintaining](docs/maintaining.md#opencode-2) for the
+verified versions.
 
 Manual skills use string metadata `opencode/autoinvoke: "false"` and
 `opencode/slash: "true"`, alongside `disable-model-invocation: true`. OpenCode 2
-hides them from automatic guidance and permits explicit selection. Stable 1.19.3
+hides them from automatic guidance and permits explicit selection. OpenCode 1.19.3
 still advertises them automatically despite those fields. The authority policy tells
 the agent to wait for invocation, but this is not native enforcement. Setup adds no
 permission workaround.
@@ -604,8 +604,9 @@ an absolute executable path with `--transport stdio`. The entry sets
 and clients do not restart it. Setup preserves an existing entry, so add that
 variable by hand to entries an earlier setup wrote. It respects `--only` and
 `--skip`, and honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `PI_CODING_AGENT_DIR`.
-The OpenCode entry uses the supported 1.x configuration format. An existing
-OpenCode 2 `mcp.servers` layout is preserved and requires manual configuration.
+The OpenCode entry uses the 1.x configuration format, which OpenCode 2 also reads.
+An existing OpenCode 2 `mcp.servers` layout is preserved and requires manual
+configuration.
 
 For Claude Code and Codex, `--with-mempalace` also installs auto-save hooks and
 imports existing transcripts. Claude imports `<claude-profile>/projects`.
@@ -1032,15 +1033,16 @@ python3 tests/mempalace-native.py --bin-dir ~/.local/bin
 
 # Native manual-skill behavior in installed clients.
 python3 tests/skill-invocation-native.py
-python3 tests/skill-invocation-native.py --client opencode2
+python3 tests/skill-invocation-native.py --client opencode
 ```
 
 The native skill checks use temporary homes and projects with a localhost provider
 that rejects inference. They check automatic omission, an automatic control skill,
 and explicit expansion of all six manual skill bodies. The Claude check also verifies
 that the standing `unslop` hook works, then removes the fixture hook before
-checking explicit commands. The OpenCode 2 fixture supplies the authority policy
-through project `AGENTS.md`; it does not establish global setup compatibility.
+checking explicit commands. The OpenCode check requires OpenCode 2 or newer. It
+supplies the authority policy through project `AGENTS.md` and the baseline through
+the global `instructions` list, as setup does.
 They need permission to bind localhost sockets, use no account credentials, and
 call no model.
 

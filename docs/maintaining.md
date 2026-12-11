@@ -95,24 +95,35 @@ rollback from data recovery.
 
 ### OpenCode 2
 
-Native skill omission and explicit activation were verified with OpenCode 2
-`0.0.0-beta-19271`, installed as `@opencode-ai/cli` with the `opencode2` executable.
-The stable `opencode-ai` package and `opencode` executable remain a separate 1.x
-installation. Repeat these checks after client upgrades.
+OpenCode 2.5.1 was verified offline with `tests/skill-invocation-native.py`
+and with a fresh `setup.sh --only=opencode` run in a container. It reads the 1.x
+`opencode.json` that setup writes:
 
-This verifies OpenCode 2 skill invocation, not full setup compatibility. The
-tested beta loaded project `AGENTS.md` but omitted files from configured
-`instructions` lists in captured requests, using both global and project config.
-Setup uses that list for the baseline and the authority policy. Full OpenCode 2
-setup support requires resolving this loading gap and checking the other
-configuration formats before migration. See the
-[OpenCode 2 instruction configuration](https://opencode.ai/v2/docs/instructions#configuration)
-for the documented behavior. Setup does not add a workaround for this beta.
+- The global `AGENTS.md` and the files in the `instructions` list reach the model
+  as `Instructions from:` blocks.
+- The 1.x `mcp` entries become `mcp.servers` entries. A stdio server connects,
+  and its tools are offered through the Code Mode `execute` tool's catalog rather
+  than as direct tool definitions.
+- All generated agents load as subagents. A legacy `task: deny` permission
+  becomes a `subagent` deny.
+- The generated `commit` command loads, and its `` !`command` `` lines use the
+  supported shell substitution syntax.
+- Manual skills are omitted from automatic guidance and expand on explicit
+  activation through `POST /api/experimental/session/:sessionID/skill`.
+
+Without network access, OpenCode 2.5.1 finds no route to catalog models such as
+`openai/gpt-4.1`. With network access, one such probe was answered by OpenCode's
+hosted free models instead of the localhost provider. Fixtures therefore define a
+custom `@ai-sdk/openai-compatible` provider and set
+`OPENCODE_DISABLE_FREE_MODELS=true`.
+
+The earlier beta `0.0.0-beta-19271` ignored configured `instructions` lists.
+Repeat these checks after client upgrades.
 
 ### Manual skill invocation
 
 `tests/skill-invocation-native.py` was last verified with Codex 0.163.0, Claude
-Code 2.1.304, and OpenCode 2 `0.0.0-beta-19271`.
+Code 2.1.304, and OpenCode 2.5.1.
 
 ### MemPalace
 

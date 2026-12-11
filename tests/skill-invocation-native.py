@@ -214,13 +214,27 @@ def claude(home, project, env, url, requests):
             settings.unlink()
 
 
-def opencode2(home, project, env, url, requests):
+def opencode(home, project, env, url, requests):
+    # OpenCode 2.5.1 finds no offline route to a catalog model such as
+    # openai/gpt-4.1, and online it can answer from its hosted free models
+    # instead. A custom provider needs no catalog, and disabling the free models
+    # keeps a misconfigured fixture from leaving localhost.
+    env.update(OPENCODE_DISABLE_FREE_MODELS="true")
     (project / "opencode.json").write_text(json.dumps({
-        "model": "openai/gpt-4.1",
-        "providers": {"openai": {"settings": {"baseURL": url + "/v1", "apiKey": "fixture-only"}}},
+        "model": "fixture/fixture-model",
+        "provider": {"fixture": {
+            "npm": "@ai-sdk/openai-compatible", "name": "Fixture",
+            "options": {"baseURL": url + "/v1", "apiKey": "fixture-only"},
+            "models": {"fixture-model": {"name": "Fixture model"}},
+        }},
         "plugins": ["-opencode.provider.ollama", "-opencode.provider.lmstudio", "-opencode.provider.vllm"]
     }))
-    with process(["opencode2", "serve", "--hostname", "127.0.0.1", "--port", "0"], project, env) as child:
+    # Setup loads the baseline through the global instructions list, which an
+    # OpenCode 2 beta ignored.
+    (home / ".config/opencode/opencode.json").write_text(json.dumps({
+        "instructions": [str(ROOT / "instructions/baseline.md")]
+    }))
+    with process(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], project, env) as child:
         deadline, buffer, base = time.monotonic() + 30, b"", None
         while time.monotonic() < deadline:
             if select.select([child.stdout], [], [], 0.2)[0]:
@@ -245,9 +259,11 @@ def opencode2(home, project, env, url, requests):
             requests.clear()
             session = post("/api/session", {"location": {"directory": str(project)},
                                             "title": "Invocation fixture"})["data"]["id"]
-            path = f"/api/session/{session}"
-            post(path + ("/skill" if name else "/prompt"),
-                 {"skill": name, "resume": True} if name else {"text": "Fix the failing test", "resume": True})
+            # OpenCode 2.5.1 moved explicit skill activation under experimental.
+            if name:
+                post(f"/api/experimental/session/{session}/skill", {"id": name, "resume": True})
+            else:
+                post(f"/api/session/{session}/prompt", {"text": "Fix the failing test", "resume": True})
             texts = captured(requests)
             if name:
                 assert any(body(name) in text for text in texts), f"OpenCode did not expand {name}"
@@ -255,13 +271,15 @@ def opencode2(home, project, env, url, requests):
                 check_catalog(re.findall(r"<name>([^<]+)</name>", "\n".join(texts)))
                 authority = (ROOT / "instructions/authority.md").read_text().strip()
                 assert any(authority in text for text in texts), "OpenCode project authority policy was not loaded"
+                baseline = (ROOT / "instructions/baseline.md").read_text().strip()
+                assert any(baseline in text for text in texts), "OpenCode global instructions were not loaded"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--client", choices=["all", "codex", "claude", "opencode2"], default="all")
+    parser.add_argument("--client", choices=["all", "codex", "claude", "opencode"], default="all")
     args = parser.parse_args()
-    clients = ["codex", "claude", "opencode2"] if args.client == "all" else [args.client]
+    clients = ["codex", "claude", "opencode"] if args.client == "all" else [args.client]
     assert MANUAL, "No manual skills found"
     for client in clients:
         if not shutil.which(client):
@@ -270,6 +288,10 @@ def main():
         with fixture() as (home, project, env), provider() as (url, requests):
             version = subprocess.run([client, "--version"], env=env, cwd=project,
                                      capture_output=True, text=True, check=True).stdout.strip()
+            # OpenCode 1.x has neither the session API nor native manual skills.
+            major = re.search(r"(\d+)\.\d+", version)
+            if client == "opencode" and not (major and int(major[1]) >= 2):
+                parser.error(f"OpenCode 2 or newer is required, found: {version}")
             globals()[client](home, project, env, url, requests)
             print(f"{version}: automatic omission and {len(MANUAL)} explicit activations passed")
 

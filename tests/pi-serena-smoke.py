@@ -72,6 +72,30 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.home / ".codex").exists())
         self.assertFalse((self.home / ".serena").exists())
 
+    def test_retired_pi_and_poly_prompts_are_pruned_and_personal_ones_kept(self):
+        self.stub("poly")
+        self.setup("--only=pi,poly", "none")
+        for prompts in (self.pi / "prompts", self.poly / "prompts"):
+            self.assertIn(
+                "# agents-grimoire: generated from commands/commit.toml",
+                (prompts / "commit.md").read_text(),
+            )
+            (prompts / "retired.md").write_text(
+                "---\ndescription: \"Old\"\n"
+                "# agents-grimoire: generated from commands/retired.toml\n---\nOld prompt\n"
+            )
+            # The marker counts only inside the frontmatter.
+            (prompts / "mine.md").write_text(
+                "---\ndescription: \"Mine\"\n---\n"
+                "# agents-grimoire: generated from commands/retired.toml\n"
+            )
+        result = self.setup("--only=pi,poly", "none")
+        for prompts in (self.pi / "prompts", self.poly / "prompts"):
+            self.assertFalse((prompts / "retired.md").exists())
+            self.assertIn(f"pruned (retired command): {prompts / 'retired.md'}", result.stdout)
+            self.assertTrue((prompts / "mine.md").exists())
+            self.assertTrue((prompts / "commit.md").exists())
+
     def test_pi_soul_refresh_disconnect_and_personal_file_preservation(self):
         wrapper = self.pi / "AGENTS.md"
         self.setup("--only=pi", "faolan")

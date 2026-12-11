@@ -645,6 +645,32 @@ command_skill_source() {
     head -n 1
 }
 
+# Generated command files carry this YAML comment in their frontmatter. The
+# CLI's YAML parser drops it, so the model never sees it, and setup can tell
+# its own files from ones the user wrote.
+COMMAND_FILE_MARKER_PREFIX='# agents-grimoire: generated from commands/'
+
+# Print the source TOML named by a generated command file's marker, or nothing
+# when setup did not generate the file.
+command_file_source() {
+  local file="$1"
+
+  [ -f "$file" ] && [ ! -L "$file" ] || return 0
+  sed -n '2,/^---$/s|^# agents-grimoire: generated from commands/\(.*\)$|\1|p' "$file" |
+    head -n 1
+}
+
+# Remove the generated command files in a folder whose command is gone.
+prune_retired_command_files() {
+  local dir="$1" file source
+
+  for file in "$dir"/*.md; do
+    source=$(command_file_source "$file")
+    [ -n "$source" ] && [ ! -f "$COMMANDS_DIR/$source" ] || continue
+    rm -f "$file" && echo "    pruned (retired command): $file"
+  done
+}
+
 # Codex and Antigravity have no custom commands, so each command reaches them
 # as a skill only the user can start. Each caller passes a folder that only its
 # CLI reads: OpenCode and Pi read ~/.agents/skills and already have the
@@ -2274,11 +2300,13 @@ configure_pi_agent_home() {
     # shellcheck disable=SC2016
     cmd_prompt=$(command_prompt_for_model "$cmd_file" | sed 's/{{args}}/$ARGUMENTS/g')
     {
-      printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" '---'
+      printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" \
+        "$COMMAND_FILE_MARKER_PREFIX$cmd_basename.toml" '---'
       printf '%s\n' "$cmd_prompt"
     } >"$agent_home/prompts/$cmd_basename.md"
     LINKED_ANY=true
   done
+  prune_retired_command_files "$agent_home/prompts"
   echo "  Skipping agents: Pi core has no subagent loader."
 }
 

@@ -314,6 +314,46 @@ rm "$FAKE_BIN/pi"
 rm -r "$FAKE_HOME/.pi"
 mv "$FAKE_HOME/.agents/skills.aside" "$FAKE_HOME/.agents/skills"
 
+# Codex and Antigravity have no custom commands, so each command reaches them
+# as a skill only the user can start, in a folder only that CLI reads. OpenCode
+# and Pi read ~/.agents/skills and already have the command, so it stays out
+# of there. A personal skill of the same name stays, and a generated skill
+# whose command is gone is removed.
+CODEX_COMMAND_SKILLS="$FAKE_HOME/.codex/skills"
+AGY_COMMAND_SKILLS="$FAKE_HOME/.gemini/antigravity-cli/skills"
+mkdir -p "$CODEX_COMMAND_SKILLS/retired-command" "$AGY_COMMAND_SKILLS/commit"
+printf '%s\n' '---' 'name: retired-command' '---' \
+  '<!-- agents-grimoire: generated from commands/retired-command.toml -->' \
+  >"$CODEX_COMMAND_SKILLS/retired-command/SKILL.md"
+echo 'personal commit skill' >"$AGY_COMMAND_SKILLS/commit/SKILL.md"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex,agy none >"$TEST_ROOT/command-skills.out" 2>&1
+COMMIT_SKILL="$CODEX_COMMAND_SKILLS/commit/SKILL.md"
+test -f "$COMMIT_SKILL" || {
+  echo "setup smoke test failed: no commit skill for Codex" >&2
+  exit 1
+}
+grep -Fqx 'name: commit' "$COMMIT_SKILL"
+grep -Fqx 'disable-model-invocation: true' "$COMMIT_SKILL"
+grep -Fqx '<!-- agents-grimoire: generated from commands/commit.toml -->' "$COMMIT_SKILL"
+grep -Fq 'Run `git diff --staged` and read its output.' "$COMMIT_SKILL"
+if grep -Fq '!{' "$COMMIT_SKILL" || grep -Fq '{{args}}' "$COMMIT_SKILL"; then
+  echo "setup smoke test failed: commit skill kept command placeholders" >&2
+  exit 1
+fi
+grep -Fqx '  allow_implicit_invocation: false' "$CODEX_COMMAND_SKILLS/commit/agents/openai.yaml"
+test ! -e "$CODEX_COMMAND_SKILLS/retired-command"
+test ! -e "$FAKE_HOME/.agents/skills/commit"
+test "$(cat "$AGY_COMMAND_SKILLS/commit/SKILL.md")" = 'personal commit skill'
+grep -Fq "preserved existing $AGY_COMMAND_SKILLS/commit" "$TEST_ROOT/command-skills.out"
+rm -r "$AGY_COMMAND_SKILLS/commit"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/command-skills-agy.out" 2>&1
+cmp -s "$COMMIT_SKILL" "$AGY_COMMAND_SKILLS/commit/SKILL.md" || {
+  echo "setup smoke test failed: agy and Codex commit skills differ" >&2
+  exit 1
+}
+
 # A dangling instruction link does not establish ownership of its directory.
 # Preserve regular files, hidden files, and unrelated links during pruning.
 RETIRED_AGENT="$FAKE_HOME/.gemini/antigravity/agents/retired-agent"

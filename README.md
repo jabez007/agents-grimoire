@@ -29,7 +29,8 @@ Agents, skills, souls, and commands for AI coding CLIs, kept in one repository.
 - **Authority policy** ([`instructions/authority.md`](instructions/authority.md)). The
   skills come from different authors and disagree about when to create files and when
   to stop for the user. This file settles those cases ahead of any skill.
-- **Commands** (`commands/`). Slash commands. There is one, `commit`.
+- **Commands** (`commands/`). Slash commands. There is one, `commit`. CLIs without
+  custom commands get each one as a skill that only the user can start.
 
 ## Agents, skills, and souls
 
@@ -105,8 +106,8 @@ Both flags take comma-separated lists and cannot be combined. The
 | :--- | :--- | :--- | :--- | :--- |
 | Gemini CLI | None | Gemini skill linker | None, see [pruning](#pruning) | `~/.gemini/commands/` |
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
-| Antigravity CLI | `~/.gemini/config/AGENTS.md` | `~/.agents/skills/` | `~/.gemini/config/agents/` | None |
-| Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
+| Antigravity CLI | `~/.gemini/config/AGENTS.md` | `~/.agents/skills/` | `~/.gemini/config/agents/` | `~/.gemini/antigravity-cli/skills/`, as skills |
+| Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | `~/.codex/skills/`, as skills |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.agents/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
 | Pi | `~/.pi/agent/AGENTS.md` | `~/.agents/skills/` | Requires an extension | `~/.pi/agent/prompts/` |
 
@@ -122,6 +123,16 @@ Earlier versions also linked skills into `~/.gemini/antigravity/skills/`,
 `~/.gemini/antigravity-cli/skills/`, `~/.config/opencode/skills/`, and Pi's
 `skills/` folder. A run for that CLI removes the links there that point at this
 repository's skills, and keeps everything else.
+
+Codex and the Antigravity CLI have no custom commands, so setup writes each command as
+a skill that only the user can start. Codex starts it with `$commit`, and `agy` lists
+it under `/skills`. The skill sets `disable-model-invocation` and Codex's
+`allow_implicit_invocation: false`, so neither model starts it unasked. Setup writes
+these skills into `~/.codex/skills/` and `~/.gemini/antigravity-cli/skills/`, which
+only those CLIs read, and not into `~/.agents/skills/`, where OpenCode and Pi would
+list `/commit` twice. The skill asks the model to run the Git commands that the
+command runs before the model sees the prompt. A same-named skill without setup's
+marker comment is kept.
 
 Whenever Codex is selected and installed, setup sets its global permission default
 to **Approve for me** in `$CODEX_HOME/config.toml`, defaulting to
@@ -244,8 +255,7 @@ separately, then run:
 ```
 
 Setup copies the baseline, soul, and authority policy into `~/.pi/agent/AGENTS.md`, using the
-same refresh and preservation rules as Codex. It links skills into Pi's own skills
-directory and converts commands into [prompt templates](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/prompt-templates.md),
+same refresh and preservation rules as Codex. It converts commands into [prompt templates](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/prompt-templates.md),
 including `/commit`. Templates ask Pi to run the Git context commands because Pi
 does not execute Gemini's `!{command}` substitutions. Arguments use `$ARGUMENTS`.
 
@@ -351,8 +361,11 @@ links whose target is gone and links left behind by a rename, which still resolv
 would otherwise register one source under two names. Setup considers only symlinks
 that point into this repository and never touches regular files or links elsewhere.
 
-Setup doesn't prune generated agent and command files, since it can't tell them apart
-from hand-written ones. Delete a retired agent's generated copies yourself.
+Setup doesn't prune generated agent files or the command files for Claude Code,
+OpenCode, and Pi, since it can't tell them apart from hand-written ones. Delete a
+retired agent's generated copies yourself. Command skills for Codex and Antigravity
+carry a marker comment naming their source, so setup removes one whose command is
+gone.
 
 Earlier versions copied the agent manifests into `~/.gemini/agents` for Gemini CLI.
 Antigravity reads that directory too, and it won't start an agent whose manifest names

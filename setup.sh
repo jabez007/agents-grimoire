@@ -604,6 +604,69 @@ convert_command_placeholders() {
   sed -e 's/{{args}}/$ARGUMENTS/g' -e 's/!{\([^}]*\)}/!`\1`/g'
 }
 
+# Print a command's prompt for a CLI that runs no shell before the model reads
+# the prompt: each !{cmd} becomes an instruction to run cmd. Callers replace
+# {{args}} in their CLI's own way.
+command_prompt_for_model() {
+  extract_command_prompt "$1" | sed 's/!{\([^}]*\)}/Run `\1` and read its output./g'
+}
+
+COMMAND_SKILL_MARKER_PREFIX='<!-- agents-grimoire: generated from commands/'
+
+# Print the source TOML named by a generated command skill's marker, or nothing
+# when the folder is not one setup generated.
+command_skill_source() {
+  local skill_dir="$1"
+
+  [ -d "$skill_dir" ] && [ ! -L "$skill_dir" ] && [ -f "$skill_dir/SKILL.md" ] || return 0
+  sed -n 's|^<!-- agents-grimoire: generated from commands/\(.*\) -->$|\1|p' "$skill_dir/SKILL.md" |
+    head -n 1
+}
+
+# Codex and Antigravity have no custom commands, so each command reaches them
+# as a skill only the user can start. Each caller passes a folder that only its
+# CLI reads: OpenCode and Pi read ~/.agents/skills and already have the
+# command, so a skill there would list it twice. A same-named skill without the
+# marker is the user's own and stays. A generated skill whose command is gone
+# is removed.
+install_command_skills() {
+  local dest_dir="$1" cmd_file name skill_dir desc source
+
+  [ -d "$COMMANDS_DIR" ] || return 0
+  echo "  Installing commands as skills to: $dest_dir"
+  mkdir -p "$dest_dir"
+  for cmd_file in "$COMMANDS_DIR"/*.toml; do
+    [ -f "$cmd_file" ] || continue
+    name=$(basename "$cmd_file" .toml)
+    skill_dir="$dest_dir/$name"
+    if { [ -e "$skill_dir" ] || [ -L "$skill_dir" ]; } &&
+      [ -z "$(command_skill_source "$skill_dir")" ]; then
+      echo "    preserved existing $skill_dir"
+      continue
+    fi
+    desc=$(extract_toml_string "$cmd_file" description)
+    desc=$(printf '%s' "${desc:-Custom command}" | escape_yaml_double_quoted)
+    mkdir -p "$skill_dir/agents"
+    {
+      printf '%s\n' '---' "name: $name" "description: \"$desc\"" \
+        'disable-model-invocation: true' '---' \
+        "$COMMAND_SKILL_MARKER_PREFIX$name.toml -->"
+      command_prompt_for_model "$cmd_file" |
+        sed -e 's/^{{args}}$/Follow any instructions the user gave with this request./' \
+          -e "s/{{args}}/the user's instructions/g"
+    } >"$skill_dir/SKILL.md"
+    # Codex reads this policy; Antigravity reads disable-model-invocation.
+    printf '%s\n' 'policy:' '  allow_implicit_invocation: false' >"$skill_dir/agents/openai.yaml"
+    LINKED_ANY=true
+  done
+
+  for skill_dir in "$dest_dir"/*; do
+    source=$(command_skill_source "$skill_dir")
+    [ -n "$source" ] && [ ! -f "$COMMANDS_DIR/$source" ] || continue
+    rm -r "$skill_dir" && echo "    pruned (retired command): $skill_dir"
+  done
+}
+
 extract_frontmatter_value() {
   local file="$1"
   local key="$2"
@@ -1793,10 +1856,7 @@ EOF
     done
   fi
 
-  if [ -d "$COMMANDS_DIR" ]; then
-    echo "  Skipping direct command install for Codex CLI."
-    echo "  Codex custom commands should be exposed as skills or plugins; ~/.codex/prompts is not used."
-  fi
+  install_command_skills "$HOME/.codex/skills"
 fi
 
 # 5.2 Gemini CLI (Skills & Agents)
@@ -2021,14 +2081,14 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
     refresh_copy_wrapper Antigravity "$HOME/.gemini/config/AGENTS.md" "$ANTIGRAVITY_WRAPPER_MARKER"
   fi
 
-  # Link skills to Antigravity's own skill directories. ~/.gemini/skills is
-  # left to Gemini setup: Gemini reads it, so a link there would duplicate
-  # skills Gemini already finds in ~/.agents/skills.
   AGY_AGENTS_HOME="$HOME/.gemini/config/agents"
 
   # Antigravity reads the shared skills folder, linked above.
   unlink_skills_from "$HOME/.gemini/antigravity/skills"
   unlink_skills_from "$HOME/.gemini/antigravity-cli/skills"
+  # Only the agy CLI reads this folder; the Antigravity app reads
+  # ~/.gemini/antigravity/skills.
+  install_command_skills "$HOME/.gemini/antigravity-cli/skills"
 
   # Install agents as Markdown files in the global agent folder that the
   # Antigravity CLI and app share. Antigravity rejects an agent whose tools it
@@ -2163,14 +2223,17 @@ if cli_enabled pi && command -v pi &>/dev/null; then
   # folder is.
   unlink_skills_from "$PI_AGENT_HOME/skills"
 
-  # Pi templates do not execute Gemini's !{command} substitutions. Ask the
-  # model to run those commands instead, and keep Pi's argument placeholder.
+  # Pi templates do not execute Gemini's !{command} substitutions, so the
+  # prompt asks the model to run those commands, and keeps Pi's argument
+  # placeholder.
   for cmd_file in "$COMMANDS_DIR"/*.toml; do
     [ -f "$cmd_file" ] || continue
     cmd_basename=$(basename "$cmd_file" .toml)
     cmd_desc=$(extract_toml_string "$cmd_file" description)
     escaped_cmd_desc=$(printf '%s' "${cmd_desc:-Custom command}" | escape_yaml_double_quoted)
-    cmd_prompt=$(extract_command_prompt "$cmd_file" | sed 's/{{args}}/$ARGUMENTS/g; s/!{\([^}]*\)}/Run `\1` and read its output./g')
+    # The single-quoted $ARGUMENTS is literal output.
+    # shellcheck disable=SC2016
+    cmd_prompt=$(command_prompt_for_model "$cmd_file" | sed 's/{{args}}/$ARGUMENTS/g')
     {
       printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" '---'
       printf '%s\n' "$cmd_prompt"

@@ -273,6 +273,26 @@ class Setup(unittest.TestCase):
             self.assertEqual(shared.readlink(), target)
         self.assertEqual(personal.readlink(), self.root / "personal archify")
 
+    def test_old_link_stays_when_the_shared_entry_is_not_setups(self):
+        old = self.home / ".config/opencode/skills/hunk-review"
+        old.parent.mkdir(parents=True)
+        old.symlink_to(self.cache / "hunk/hunk-review", target_is_directory=True)
+        shared = self.home / ".agents/skills/hunk-review"
+        shared.parent.mkdir(parents=True)
+        shared.write_text("mine\n")
+        output = self.setup("install", "hunk", "--only=opencode")
+        self.assertIn(f"preserved existing {shared}", output)
+        self.assertEqual(shared.read_text(), "mine\n")
+        self.assertEqual(old.readlink(), self.cache / "hunk/hunk-review")
+
+    def test_pi_folder_that_is_the_shared_folder_keeps_its_link(self):
+        self.env["PI_CODING_AGENT_DIR"] = str(self.home / ".agents")
+        # The second run finds its own link in the old Pi folder.
+        self.setup("install", "hunk", "--only=pi")
+        self.setup("install", "hunk", "--only=pi")
+        shared = self.home / ".agents/skills/hunk-review"
+        self.assertEqual(shared.readlink(), self.cache / "hunk/hunk-review")
+
     def test_refuse_unknown_or_unsupported_before_writes(self):
         self.setup("install", "review-guide", expected=2)
         self.setup("install", "floorplan", "--only=pi", expected=2)

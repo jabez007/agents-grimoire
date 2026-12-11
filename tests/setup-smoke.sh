@@ -329,6 +329,55 @@ rm "$FAKE_BIN/pi"
 rm -r "$FAKE_HOME/.pi"
 mv "$FAKE_HOME/.agents/skills.aside" "$FAKE_HOME/.agents/skills"
 
+# A working legacy link stays when the shared entry is not the same skill,
+# such as a personal folder that setup preserved.
+OPENCODE_TDD="$FAKE_HOME/.config/opencode/skills/tdd"
+mkdir -p "$(dirname "$OPENCODE_TDD")"
+ln -sfn "$PROJECT_ROOT/skills/tdd" "$OPENCODE_TDD"
+mv "$FAKE_HOME/.agents/skills/tdd" "$TEST_ROOT/shared-tdd.aside"
+mkdir "$FAKE_HOME/.agents/skills/tdd"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/legacy-kept.out" 2>&1
+test "$(readlink "$OPENCODE_TDD")" = "$PROJECT_ROOT/skills/tdd" || {
+  echo "setup smoke test failed: setup removed a legacy link the shared folder does not replace" >&2
+  exit 1
+}
+rmdir "$FAKE_HOME/.agents/skills/tdd"
+mv "$TEST_ROOT/shared-tdd.aside" "$FAKE_HOME/.agents/skills/tdd"
+rm "$OPENCODE_TDD"
+
+# With PI_CODING_AGENT_DIR=~/.agents, Pi's old folder is the shared folder, and
+# its links are the current ones.
+PI_SHARED_HOME="$TEST_ROOT/home-pi-shared"
+mkdir -p "$PI_SHARED_HOME" "$TEST_ROOT/pi-bin"
+ln -s /bin/true "$TEST_ROOT/pi-bin/pi"
+for run in 1 2; do
+  HOME="$PI_SHARED_HOME" PI_CODING_AGENT_DIR="$PI_SHARED_HOME/.agents" \
+    PATH="$TEST_ROOT/pi-bin:$FAKE_BIN:/usr/bin:/bin" \
+    "$PROJECT_ROOT/setup.sh" --only=pi none >"$TEST_ROOT/pi-shared-$run.out" 2>&1
+done
+test "$(readlink "$PI_SHARED_HOME/.agents/skills/tdd")" = "$PROJECT_ROOT/skills/tdd" || {
+  echo "setup smoke test failed: setup removed its own links from a Pi folder that is ~/.agents" >&2
+  exit 1
+}
+
+# agy before 1.5.16 reads only ~/.gemini/antigravity-cli/skills, so it keeps
+# its links there and gets new ones.
+OLD_AGY_HOME="$TEST_ROOT/home-old-agy"
+mkdir -p "$OLD_AGY_HOME/.gemini/antigravity-cli/skills" "$TEST_ROOT/old-agy-bin"
+printf '%s\n' '#!/bin/sh' 'echo 1.2.14' >"$TEST_ROOT/old-agy-bin/agy"
+chmod +x "$TEST_ROOT/old-agy-bin/agy"
+ln -s "$PROJECT_ROOT/skills/unslop" "$OLD_AGY_HOME/.gemini/antigravity-cli/skills/unslop"
+HOME="$OLD_AGY_HOME" PATH="$TEST_ROOT/old-agy-bin:$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/old-agy.out" 2>&1
+for skill in unslop tdd; do
+  test "$(readlink "$OLD_AGY_HOME/.gemini/antigravity-cli/skills/$skill")" = "$PROJECT_ROOT/skills/$skill" || {
+    echo "setup smoke test failed: agy 1.2.14 lost its $skill link" >&2
+    exit 1
+  }
+done
+grep -Fq 'agy before 1.5.16 does not read ~/.agents/skills.' "$TEST_ROOT/old-agy.out"
+
 # Codex and Antigravity have no custom commands, so each command reaches them
 # as a skill only the user can start, in a folder only that CLI reads. OpenCode
 # and Pi read ~/.agents/skills and already have the command, so it stays out

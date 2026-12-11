@@ -231,27 +231,32 @@ def install_bundle(path, tool):
 
 
 def register_skill(client, skill, remove):
-    # Earlier versions linked OpenCode and Pi skills into their own folders,
-    # which now only duplicate the shared link. Remove an old link only when it
-    # points at this managed skill.
-    if client in ("opencode", "pi"):
-        old = old_skill_dir(client) / skill.name
-        if old.is_symlink() and os.readlink(old) == str(skill):
-            old.unlink()
-            print(f"  {client}: removed old link {old}")
     target = skill_dir(client) / skill.name
-    if target.is_symlink() and os.readlink(target) == str(skill):
+    linked = target.is_symlink() and os.readlink(target) == str(skill)
+    if linked:
         if remove:
             target.unlink()
             print(f"  {client}: removed {skill.name}")
-        return
-    if target.exists() or target.is_symlink():
+    elif target.exists() or target.is_symlink():
         print(f"  {client}: preserved existing {target}", file=sys.stderr)
-        return
-    if not remove:
+    elif not remove:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.symlink_to(skill, target_is_directory=True)
         print(f"  {client}: linked {target}")
+        linked = True
+    # Earlier versions linked OpenCode and Pi skills into their own folders,
+    # which now only duplicate the shared link. Remove an old link that points
+    # at this managed skill, on install only once the shared link is in place,
+    # and never when the old folder is the shared one.
+    if client in ("opencode", "pi") and (remove or linked):
+        old = old_skill_dir(client) / skill.name
+        if (
+            old.parent.resolve() != target.parent.resolve()
+            and old.is_symlink()
+            and os.readlink(old) == str(skill)
+        ):
+            old.unlink()
+            print(f"  {client}: removed old link {old}")
 
 
 def native_rows(client, marketplace=False):

@@ -586,9 +586,12 @@ uses_shared_skills() {
 # such folder: stale ones, and ones whose skill the shared folder now holds.
 # Leave anything else, including links to skills elsewhere.
 unlink_skills_from() {
-  local dir="$1" entry link_target
+  local dir="$1" entry link_target shared
 
   [ -d "$dir" ] || return 0
+  # PI_CODING_AGENT_DIR=~/.agents makes Pi's folder the shared one, and every
+  # link there is current.
+  [ "$(physical_dir "$dir")" != "$(physical_dir "$SHARED_SKILLS_DIR")" ] || return 0
   for entry in "$dir"/*; do
     [ -L "$entry" ] || continue
     link_target="$(readlink "$entry")"
@@ -596,10 +599,28 @@ unlink_skills_from() {
     "$SKILLS_DIR"/*) ;;
     *) continue ;;
     esac
-    if [ ! -e "$entry" ] || [ -e "$SHARED_SKILLS_DIR/$(basename "$link_target")" ]; then
+    # A working link goes only when the shared entry is the same skill. When
+    # link_skill preserved something else there, the old link still works.
+    shared="$SHARED_SKILLS_DIR/$(basename "$link_target")"
+    if [ ! -e "$entry" ] || [ "$(physical_dir "$shared")" = "$(physical_dir "$entry")" ]; then
       rm -f "$entry" && echo "    removed (now in ~/.agents/skills): $entry"
     fi
   done
+}
+
+# agy lists skills from ~/.agents/skills starting with 1.5.16. Earlier versions
+# read only ~/.gemini/antigravity-cli/skills. An agy whose version setup cannot
+# read counts as current.
+AGY_SHARED_SKILLS_VERSION=1.5.16
+agy_reads_shared_skills() {
+  local version
+
+  version="$(agy --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+  [ -n "$version" ] || return 0
+  awk -v have="$version" -v need="$AGY_SHARED_SKILLS_VERSION" 'BEGIN {
+    split(have, a, "."); split(need, b, ".")
+    for (i = 1; i <= 3; i++) if (a[i] + 0 != b[i] + 0) exit !(a[i] + 0 > b[i] + 0)
+  }'
 }
 
 # Link every skill directory into one destination directory.
@@ -2121,9 +2142,16 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
   python3 "$PROJECT_ROOT/shared/install-prompt-hook.py" --antigravity \
     "$HOME/.gemini/config/hooks.json" "$SKILLS_DIR/unslop/SKILL.md"
 
-  # Antigravity reads the shared skills folder, linked above.
+  # Antigravity reads the shared skills folder, linked above. An older agy
+  # keeps its own folder's links, and setup refreshes them.
   unlink_skills_from "$HOME/.gemini/antigravity/skills"
-  unlink_skills_from "$HOME/.gemini/antigravity-cli/skills"
+  if agy_reads_shared_skills; then
+    unlink_skills_from "$HOME/.gemini/antigravity-cli/skills"
+  elif [ -d "$SKILLS_DIR" ]; then
+    echo "  agy before $AGY_SHARED_SKILLS_VERSION does not read ~/.agents/skills."
+    echo "  Linking skills to: ~/.gemini/antigravity-cli/skills"
+    link_skills_into "$HOME/.gemini/antigravity-cli/skills"
+  fi
   # Only the agy CLI reads this folder; the Antigravity app reads
   # ~/.gemini/antigravity/skills.
   install_command_skills "$HOME/.gemini/antigravity-cli/skills"

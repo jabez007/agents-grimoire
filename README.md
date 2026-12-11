@@ -124,7 +124,11 @@ Code reads only `~/.claude/skills/`, so it gets its own links. OpenCode also rea
 Earlier versions also linked skills into `~/.gemini/antigravity/skills/`,
 `~/.gemini/antigravity-cli/skills/`, `~/.config/opencode/skills/`, and Pi's
 `skills/` folder. A run for that CLI removes the links there that point at this
-repository's skills, and keeps everything else.
+repository's skills, once `~/.agents/skills/` links the same skill, and keeps
+everything else.
+
+`agy` lists skills from `~/.agents/skills/` starting with version 1.5.16. For an
+earlier `agy`, setup keeps linking skills into `~/.gemini/antigravity-cli/skills/`.
 
 Codex and the Antigravity CLI have no custom commands, so setup writes each command as
 a skill that only the user can start. Codex starts it with `$commit`, and `agy` lists

@@ -120,9 +120,10 @@ make_poly_profile() {
 # the first row -- and never from ~/.agents/AGENTS.md, verified with 'codex
 # debug prompt-input', which renders the model-visible prompt offline; a marker
 # in $CODEX_HOME/AGENTS.md appears, the same marker in ~/.agents/AGENTS.md does
-# not. Meanwhile section 5.1 installs Codex skills into ~/.agents/skills, so the
-# directory is not one CLI's either. Anything that honours the convention picks
-# the file up, so it is not withheld on the strength of which CLIs were named.
+# not. Meanwhile section 5.0 links skills into ~/.agents/skills for every CLI
+# that reads it, so the directory is not one CLI's either. Anything that
+# honours the convention picks the file up, so it is not withheld on the
+# strength of which CLIs were named.
 SOUL_CLIS=(codex antigravity claude opencode pi poly all)
 SOUL_LABELS=(Codex Antigravity Claude OpenCode Pi Poly "shared AGENTS.md")
 SOUL_TARGETS=(
@@ -1935,7 +1936,7 @@ EOF
   install_command_skills "$HOME/.codex/skills"
 fi
 
-# 5.3 Claude Code (Anthropic)
+# 5.2 Claude Code (Anthropic)
 if cli_enabled claude && command -v claude &>/dev/null; then
   echo "Configuring Claude Code..."
 
@@ -1945,7 +1946,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md" \
     "$PROJECT_ROOT/claude/prompt-reminders.md"
 
-  # 5.3.1 Link Skills to ~/.claude/skills
+  # 5.2.1 Link Skills to ~/.claude/skills
   if [ -d "$SKILLS_DIR" ]; then
     echo "  Linking skills to ~/.claude/skills..."
     link_skills_into "$HOME/.claude/skills"
@@ -1975,7 +1976,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     fi
   fi
 
-  # 5.3.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
+  # 5.2.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: ~/.claude/agents..."
     mkdir -p "$HOME/.claude/agents"
@@ -2008,7 +2009,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     prune_retired_generated_files "$HOME/.claude/agents" agents .md
   fi
 
-  # 5.3.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
+  # 5.2.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
   if [ -d "$COMMANDS_DIR" ]; then
     echo "  Installing commands to: ~/.claude/commands..."
     mkdir -p "$HOME/.claude/commands"
@@ -2073,7 +2074,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   fi
 fi
 
-# 5.4 Antigravity CLI (agy)
+# 5.3 Antigravity CLI (agy)
 if cli_enabled antigravity && command -v agy &>/dev/null; then
   echo "Configuring Antigravity CLI (agy)..."
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
@@ -2131,7 +2132,7 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
   fi
 fi
 
-# 5.5 OpenCode
+# 5.4 OpenCode
 if cli_enabled opencode && command -v opencode &>/dev/null; then
   echo "Configuring OpenCode..."
   OPENCODE_HOME="$HOME/.config/opencode"
@@ -2221,7 +2222,7 @@ EOF
   fi
 fi
 
-# 5.6 Pi coding agent, standalone and inside Pi Poly Agent
+# 5.5 Pi coding agent, standalone and inside Pi Poly Agent
 # Configure one Pi agent folder. Pi reads skills from the shared folder, linked
 # above, whatever its agent folder is.
 configure_pi_agent_home() {

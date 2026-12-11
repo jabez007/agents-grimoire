@@ -26,6 +26,9 @@ jobs:
           git config --system --add safe.directory '*'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Setup recognizes old agent copies by their committed versions, so
+          # the suite needs full history.
+          fetch-depth: 0
           persist-credentials: false
       - name: Run the verification suite
         run: bash tests/verify.sh

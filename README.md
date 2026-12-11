@@ -1044,7 +1044,8 @@ and explicit expansion of all six manual skill bodies. The Claude check also ver
 that the standing `unslop` hook works, then removes the fixture hook before
 checking explicit commands. The OpenCode check requires OpenCode 2 or newer. It
 supplies the authority policy through project `AGENTS.md` and the baseline through
-the global `instructions` list, as setup does.
+the global `instructions` list. Setup puts both files in the global list, so the
+check does not cover the authority policy's global path.
 They need permission to bind localhost sockets, use no account credentials, and
 call no model.
 

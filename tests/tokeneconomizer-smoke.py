@@ -124,6 +124,7 @@ class Fixture(unittest.TestCase):
             "CODEX_HOME",
             "CLAUDE_CONFIG_DIR",
             "PI_CODING_AGENT_DIR",
+            "PI_POLY_PROFILE",
             "TOKENECONOMIZER_HOME",
         ):
             self.env.pop(key, None)

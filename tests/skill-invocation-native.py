@@ -92,7 +92,9 @@ def fixture():
         home, project = root / "home", root / "project"
         project.mkdir()
         subprocess.run(["git", "init", "-q", str(project)], check=True)
-        for relative in [".agents/skills", ".claude/skills", ".config/opencode/skills"]:
+        # Setup links skills only into these two folders; OpenCode must find them in
+        # the shared one.
+        for relative in [".agents/skills", ".claude/skills"]:
             directory = home / relative
             directory.mkdir(parents=True)
             for skill in (ROOT / "skills").iterdir():

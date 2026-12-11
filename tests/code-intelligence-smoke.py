@@ -52,7 +52,7 @@ class Fixture(unittest.TestCase):
         self.bin.mkdir()
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin",
                         INSTALL_LOG=str(self.root / "install.log"))
-        for key in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"):
+        for key in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_POLY_PROFILE", "CLAUDE_CONFIG_DIR"):
             self.env.pop(key, None)
 
     def stub(self, name, body="exit 0"):

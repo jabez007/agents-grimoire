@@ -5,6 +5,9 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_ROOT="$(mktemp -d /tmp/agents-grimoire-setup.XXXXXX)"
 trap 'rm -rf "$TEST_ROOT"' EXIT
+# Setup writes to these profiles, and Poly exports PI_POLY_PROFILE. Unset, they
+# resolve under the fake HOME.
+unset CODEX_HOME PI_CODING_AGENT_DIR PI_POLY_PROFILE CLAUDE_CONFIG_DIR
 
 FAKE_BIN="$TEST_ROOT/bin"
 FAKE_HOME="$TEST_ROOT/home"
@@ -117,6 +120,14 @@ for manifest in "$PROJECT_ROOT"/agents/*.md; do
     echo "setup smoke test failed: $manifest has no capabilities list" >&2
     exit 1
   }
+  # Only the items under the capabilities key; an empty list would give the
+  # agent no tool restrictions in any CLI.
+  capabilities="$(awk '/^capabilities:/ { inside = 1; next } /^[^[:space:]-]/ { inside = 0 }
+    inside && sub(/^[[:space:]]*-[[:space:]]*/, "")' <<<"$manifest_frontmatter")"
+  [ -n "$capabilities" ] || {
+    echo "setup smoke test failed: $manifest has an empty capabilities list" >&2
+    exit 1
+  }
   while IFS= read -r capability; do
     case "$capability" in
     shell | edit | write | web | skills | delegate | ask) ;;
@@ -125,7 +136,7 @@ for manifest in "$PROJECT_ROOT"/agents/*.md; do
       exit 1
       ;;
     esac
-  done < <(sed -n 's/^[[:space:]]*-[[:space:]]*//p' <<<"$manifest_frontmatter")
+  done <<<"$capabilities"
 done
 
 # Generated agents are denied the native tools their manifests withhold.
@@ -157,8 +168,12 @@ cp "$PROJECT_ROOT/agents/journeyman.md" "$GEMINI_AGENTS/journeyman.md"
   echo 'My own note.'
 } >"$GEMINI_AGENTS/vue-artisan.md"
 GEMINI_AGENT_COPIES=("$GEMINI_AGENTS/journeyman.md")
-if git -C "$PROJECT_ROOT" rev-parse --verify -q HEAD >/dev/null; then
-  OLD_REVIEWER="$(git -C "$PROJECT_ROOT" log --format=%H -- agents/paranoid-reviewer.md | sed -n 2p)"
+# A shallow clone has no older version, and an empty revision would make git
+# show read the index copy. CI fetches full history, so it always checks this.
+OLD_REVIEWER="$(git -C "$PROJECT_ROOT" log --format=%H -- agents/paranoid-reviewer.md 2>/dev/null | sed -n 2p)"
+if [ -z "$OLD_REVIEWER" ]; then
+  echo "setup smoke test: no older paranoid-reviewer in this clone; skipping the old-copy check" >&2
+else
   git -C "$PROJECT_ROOT" show "$OLD_REVIEWER:agents/paranoid-reviewer.md" >"$GEMINI_AGENTS/paranoid-reviewer.md"
   if cmp -s "$GEMINI_AGENTS/paranoid-reviewer.md" "$PROJECT_ROOT/agents/paranoid-reviewer.md"; then
     echo "setup smoke test failed: the older paranoid-reviewer matches the current one" >&2
@@ -333,16 +348,18 @@ COMMIT_SKILL="$CODEX_COMMAND_SKILLS/commit/SKILL.md"
 python3 - "$FAKE_HOME" "$PROJECT_ROOT/skills/unslop/SKILL.md" <<'PY'
 import json
 from pathlib import Path
+import shlex
 import sys
 
+# Compare parsed arguments, since the installer quotes paths with spaces.
 home, skill = Path(sys.argv[1]), sys.argv[2]
 codex = json.loads((home / ".codex/hooks.json").read_text())["hooks"]["UserPromptSubmit"]
-assert [group["hooks"][0]["command"] for group in codex] == [
-    f"cat {skill} # agents-grimoire: unslop"
-], codex
+commands = [group["hooks"][0]["command"] for group in codex]
+assert len(commands) == 1 and commands[0].endswith(" # agents-grimoire: unslop"), codex
+assert shlex.split(commands[0], comments=True) == ["cat", skill], codex
 agy = json.loads((home / ".gemini/config/hooks.json").read_text())
-command = agy["agents-grimoire-unslop"]["PreInvocation"][0]["command"]
-assert command.endswith(f"shared/antigravity-prompt-hook.py {skill}"), command
+command = shlex.split(agy["agents-grimoire-unslop"]["PreInvocation"][0]["command"])
+assert command[-2].endswith("shared/antigravity-prompt-hook.py") and command[-1] == skill, command
 PY
 grep -Fq 'review and trust the unslop prompt hook with /hooks' "$TEST_ROOT/command-skills.out"
 test -f "$COMMIT_SKILL" || {

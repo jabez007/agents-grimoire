@@ -3,6 +3,10 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The tests run setup against a temporary HOME. A client profile variable from
+# the calling shell, such as the PI_POLY_PROFILE that Poly exports, would point
+# setup at a real profile instead.
+unset CODEX_HOME PI_CODING_AGENT_DIR PI_POLY_PROFILE CLAUDE_CONFIG_DIR
 
 bash -n "$PROJECT_ROOT/setup.sh"
 bash -n "$PROJECT_ROOT/tests/strand-weaver-smoke.sh"

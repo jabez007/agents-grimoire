@@ -28,7 +28,8 @@ class CodexPermissionsTests(unittest.TestCase):
         self.home.mkdir()
         self.path = self.home / ".codex/config.toml"
         self.environment = dict(os.environ, HOME=str(self.home))
-        self.environment.pop("CODEX_HOME", None)
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_POLY_PROFILE", "CLAUDE_CONFIG_DIR"):
+            self.environment.pop(name, None)
 
     def update(self, success=True):
         result = subprocess.run(

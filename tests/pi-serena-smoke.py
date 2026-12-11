@@ -242,7 +242,7 @@ class SerenaConfigTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.home = Path(self.temporary.name)
         self.env = dict(os.environ, HOME=str(self.home))
-        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"):
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_POLY_PROFILE", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
 
     def install(self, cli, success=True, installed=False):

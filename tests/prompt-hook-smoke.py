@@ -10,9 +10,12 @@ import unittest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = PROJECT_ROOT / "shared/install-prompt-hook.py"
+MANAGED = "agents-grimoire-unslop"
 
 
-class ClaudeHookTests(unittest.TestCase):
+class HookTestCase(unittest.TestCase):
+    """Give each test a temporary settings path and a skill whose name holds shell metacharacters."""
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -22,12 +25,13 @@ class ClaudeHookTests(unittest.TestCase):
         self.skill = self.root / "skill ' $(touch INJECTED) `false`.md"
         self.skill.write_text("Complete unslop content\n")
 
-    def install(self, success=True, extra=()):
+    def install(self, success=True, extra=(), flags=()):
         """Run the installer on the test settings with the skill and any extra files."""
         result = subprocess.run(
             [
                 sys.executable,
                 str(INSTALLER),
+                *flags,
                 str(self.settings),
                 str(self.skill),
                 *map(str, extra),
@@ -37,6 +41,9 @@ class ClaudeHookTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result
+
+
+class ClaudeHookTests(HookTestCase):
 
     def test_hook_prints_every_file_in_order(self):
         """The one managed hook prints the skill, then each reminder file after it."""
@@ -133,6 +140,9 @@ class ClaudeHookTests(unittest.TestCase):
             "[]",
             '{"hooks": null}',
             '{"hooks":{"UserPromptSubmit":[{}]}}',
+            # A broken entry for another event means the file is not ours to fix.
+            '{"hooks":{"Stop":"invalid"}}',
+            '{"hooks":{"Stop":[{"hooks":["echo"]}]}}',
         ]:
             with self.subTest(value=value):
                 self.settings.write_text(value)
@@ -147,6 +157,60 @@ class ClaudeHookTests(unittest.TestCase):
         self.install()
         self.assertTrue(self.settings.is_symlink())
         self.assertEqual(json.loads(target.read_text())["theme"], "dark")
+
+
+class AntigravityHookTests(HookTestCase):
+    """Antigravity's hooks.json names each hook and runs PreInvocation before every model call."""
+
+    def install_antigravity(self, success=True, extra=()):
+        return self.install(success, extra, flags=["--antigravity"])
+
+    def run_hook(self, event):
+        handlers = json.loads(self.settings.read_text())[MANAGED]["PreInvocation"]
+        self.assertEqual(len(handlers), 1)
+        result = subprocess.run(
+            ["sh", "-c", handlers[0]["command"]],
+            cwd=self.root,
+            input=json.dumps(event),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertFalse((self.root / "INJECTED").exists())
+        return json.loads(result.stdout)
+
+    def test_injects_files_once_per_turn(self):
+        reminder = self.root / "reminder ' $(touch INJECTED).md"
+        reminder.write_text("Use the code graph\n")
+        self.install_antigravity(extra=[reminder])
+        message = {"systemMessage": "Complete unslop content\nUse the code graph\n"}
+        # Protojson leaves out a zero invocationNum, so its absence is the first call.
+        for event in ({}, {"invocationNum": 0, "hookEventName": "PreInvocation"}):
+            self.assertEqual(self.run_hook(event), {"injectSteps": [{"systemMessage": message}]})
+        self.assertEqual(self.run_hook({"invocationNum": 3}), {})
+        self.skill.write_text("Updated rules\n")
+        self.assertIn("Updated rules", json.dumps(self.run_hook({})))
+
+    def test_keeps_other_named_hooks_and_reruns_cleanly(self):
+        personal = {"PreInvocation": [{"type": "command", "command": "./mine.sh"}]}
+        stale = {"PreInvocation": [{"command": "cat /old/skill"}], "enabled": False}
+        self.settings.write_text(json.dumps({"personal": personal, MANAGED: stale}))
+        self.install_antigravity()
+        config = json.loads(self.settings.read_text())
+        self.assertEqual(config["personal"], personal)
+        self.assertEqual(list(config[MANAGED]), ["PreInvocation"])
+        self.assertEqual(config[MANAGED]["PreInvocation"][0]["timeout"], 5)
+        installed = self.settings.read_bytes()
+        self.install_antigravity()
+        self.assertEqual(self.settings.read_bytes(), installed)
+        self.assertEqual(len(list(self.root.glob("settings.json.before-prompt-hook-*"))), 1)
+
+    def test_invalid_antigravity_config_is_untouched(self):
+        for value in ["{broken", "[]"]:
+            with self.subTest(value=value):
+                self.settings.write_text(value)
+                self.install_antigravity(success=False)
+                self.assertEqual(self.settings.read_text(), value)
 
 
 if __name__ == "__main__":

@@ -220,9 +220,9 @@ changed instructions. See Claude Code's documentation for
 
 Claude skills with `disable-model-invocation: true` remain manual-only. The
 authority policy separately requires the `unslop` writing reference on every task,
-including when its command is manual-only. Claude gets the reference from the
-hook; other CLIs read the registered skill file when its contents are absent from
-context. For human documentation, the policy also requires reading
+including when its command is manual-only. Claude Code, Codex, and Antigravity get
+the reference from a prompt hook. OpenCode and Pi read the registered skill file when
+its contents are absent from context. For human documentation, the policy also requires reading
 `technical-writing` as a reference. Reading either reference does not invoke its
 command or authorize extra files.
 
@@ -243,6 +243,16 @@ including during soul activation.
 Manual skills set `policy.allow_implicit_invocation: false` in `agents/openai.yaml`.
 Codex omits them from automatic skill guidance while keeping explicit `$skill-name`
 selection available.
+
+Setup merges a `UserPromptSubmit` hook into `~/.codex/hooks.json` that prints this
+checkout's `skills/unslop/SKILL.md` on every prompt. Codex adds the output to the
+prompt as developer context. It uses the installer and the
+`# agents-grimoire: unslop` marker that Claude's hook uses, with the same
+preservation rules. Codex leaves out `claude/prompt-reminders.md`, which names a
+Claude tool. **Codex runs a new or changed hook only after you trust it with
+`/hooks`.** Codex limits hook context to about 2,500 tokens by default and replaces
+longer output with a preview. `SKILL.md` is about 5,900 bytes, well under that. See
+the [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks).
 
 ### Pi
 
@@ -314,6 +324,15 @@ reads `~/.gemini/GEMINI.md` as well as its own file, so it would load the polici
 twice. When Antigravity is selected, setup removes a `GEMINI.md` it generated and
 keeps one you wrote. A run without a soul argument moves the soul that file recorded
 to the new file. Gemini CLI no longer gets global instructions from setup.
+
+Antigravity has no per-prompt hook event. Setup writes a `PreInvocation` hook named
+`agents-grimoire-unslop` into `~/.gemini/config/hooks.json` and leaves every other
+named hook there alone. Antigravity runs `PreInvocation` before every model call, so
+`shared/antigravity-prompt-hook.py` injects `skills/unslop/SKILL.md` as a system
+message on a turn's first call and nothing on later calls. Edits to the skill take
+effect on the next turn. To remove the hook, delete that entry. MemPalace can't
+parse Antigravity transcripts yet, so setup installs no MemPalace capture hook for
+Antigravity.
 
 ### Agent tool restrictions
 

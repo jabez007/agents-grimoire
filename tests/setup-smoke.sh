@@ -329,6 +329,22 @@ echo 'personal commit skill' >"$AGY_COMMAND_SKILLS/commit/SKILL.md"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=codex,agy none >"$TEST_ROOT/command-skills.out" 2>&1
 COMMIT_SKILL="$CODEX_COMMAND_SKILLS/commit/SKILL.md"
+# The same run installs the unslop prompt hook for both CLIs.
+python3 - "$FAKE_HOME" "$PROJECT_ROOT/skills/unslop/SKILL.md" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+home, skill = Path(sys.argv[1]), sys.argv[2]
+codex = json.loads((home / ".codex/hooks.json").read_text())["hooks"]["UserPromptSubmit"]
+assert [group["hooks"][0]["command"] for group in codex] == [
+    f"cat {skill} # agents-grimoire: unslop"
+], codex
+agy = json.loads((home / ".gemini/config/hooks.json").read_text())
+command = agy["agents-grimoire-unslop"]["PreInvocation"][0]["command"]
+assert command.endswith(f"shared/antigravity-prompt-hook.py {skill}"), command
+PY
+grep -Fq 'review and trust the unslop prompt hook with /hooks' "$TEST_ROOT/command-skills.out"
 test -f "$COMMIT_SKILL" || {
   echo "setup smoke test failed: no commit skill for Codex" >&2
   exit 1

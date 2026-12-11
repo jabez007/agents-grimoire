@@ -1827,6 +1827,13 @@ if cli_enabled codex && command -v codex &>/dev/null; then
     refresh_copy_wrapper Codex "$HOME/.codex/AGENTS.md" "$CODEX_WRAPPER_MARKER"
   fi
 
+  # Codex adds a UserPromptSubmit hook's output to the prompt as developer
+  # context, the same way Claude does, so it gets Claude's hook. Codex runs a
+  # new or changed hook only after the user trusts it.
+  python3 "$PROJECT_ROOT/shared/install-prompt-hook.py" \
+    "$HOME/.codex/hooks.json" "$SKILLS_DIR/unslop/SKILL.md"
+  echo "  Codex: review and trust the unslop prompt hook with /hooks before it can run."
+
   # Install Agents for Codex (Expects ~/.codex/agents/{name}.toml)
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: ~/.codex/agents..."
@@ -2082,6 +2089,11 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
   fi
 
   AGY_AGENTS_HOME="$HOME/.gemini/config/agents"
+
+  # Antigravity has no per-prompt hook. Its PreInvocation hook runs before
+  # every model call, and the runner injects unslop on a turn's first call.
+  python3 "$PROJECT_ROOT/shared/install-prompt-hook.py" --antigravity \
+    "$HOME/.gemini/config/hooks.json" "$SKILLS_DIR/unslop/SKILL.md"
 
   # Antigravity reads the shared skills folder, linked above.
   unlink_skills_from "$HOME/.gemini/antigravity/skills"

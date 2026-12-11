@@ -33,8 +33,8 @@ editing shared instructions, filing issues, or installing tools.
 
 Apply `unslop` to responses and authored text on every task. When its contents
 are absent from context, read its registered `SKILL.md` as a writing reference.
-This applies even when its command is manual-only. Claude's prompt hook supplies
-the reference automatically. Review the actual draft before sending or writing
+This applies even when its command is manual-only. In Claude Code, Codex, and
+Antigravity, a prompt hook supplies the reference automatically. Review the actual draft before sending or writing
 it.
 
 For human documentation, read and apply `technical-writing` as a writing

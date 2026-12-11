@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Merge the repository's per-prompt hook into Claude settings, preserving other hooks.
+"""Merge the repository's per-prompt hook into a client's hook settings, preserving other hooks.
 
-The hook prints the unslop skill, then each reminder file, on every prompt.
+Claude Code's settings.json and Codex's hooks.json share this format. The hook
+prints the unslop skill, then each reminder file, on every prompt.
 """
 
 import json
@@ -22,7 +23,7 @@ def read_settings(settings_path):
     original = settings_path.read_bytes() if settings_path.exists() else None
     settings = json.loads(original) if original and original.strip() else {}
     if not isinstance(settings, dict):
-        raise ValueError("Claude settings must be a JSON object")
+        raise ValueError("hook settings must be a JSON object")
     return original, settings
 
 
@@ -73,7 +74,7 @@ def write_settings(settings_path, original, settings):
         )
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(original)
-        print(f"  Backed up Claude settings: {backup}")
+        print(f"  Backed up hook settings: {backup}")
     descriptor, temporary = tempfile.mkstemp(
         prefix="." + settings_path.name + ".", dir=settings_path.parent
     )
@@ -113,4 +114,4 @@ if __name__ == "__main__":
             )
         install(Path(sys.argv[1]), [Path(argument) for argument in sys.argv[2:]])
     except (OSError, ValueError) as error:
-        sys.exit(f"Cannot configure Claude prompt hook: {error}")
+        sys.exit(f"Cannot configure prompt hook: {error}")

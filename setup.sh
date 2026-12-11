@@ -1946,7 +1946,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
 
   # Claude reads the baseline's code navigation rule and still greps, so
   # every prompt repeats it after unslop.
-  python3 "$PROJECT_ROOT/claude/install-prompt-hook.py" \
+  python3 "$PROJECT_ROOT/shared/install-prompt-hook.py" \
     "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md" \
     "$PROJECT_ROOT/claude/prompt-reminders.md"
 

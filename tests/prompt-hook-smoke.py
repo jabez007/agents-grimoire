@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-INSTALLER = PROJECT_ROOT / "claude/install-prompt-hook.py"
+INSTALLER = PROJECT_ROOT / "shared/install-prompt-hook.py"
 
 
 class ClaudeHookTests(unittest.TestCase):

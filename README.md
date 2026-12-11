@@ -961,7 +961,7 @@ reads your history. `verify.sh` runs these, and each can also run on its own:
 | `tests/setup-smoke.sh` | Installer behavior across all CLIs, preservation of personal files, prerequisite checks, and optional-tool flag routing |
 | `python3 tests/codex-permissions-smoke.py` | Global Codex permission defaults, existing config preservation, backups, reruns, custom profiles, and client selection |
 | `tests/strand-weaver-smoke.sh` | Strand Weaver's static contract, plus live Beads checks in a temporary git repository when `bd` is installed |
-| `python3 tests/claude-hook-smoke.py` | The Claude `unslop` hook merge |
+| `python3 tests/prompt-hook-smoke.py` | The `unslop` prompt hook merge |
 | `python3 tests/opencode-instructions-smoke.py` | The OpenCode `instructions` merge |
 | `python3 tests/pi-serena-smoke.py` | Pi setup and Serena registration |
 | `python3 tests/code-intelligence-smoke.py` | Installing both bundled code tools, client selection, archive verification, configuration preservation, and reruns |

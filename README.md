@@ -79,8 +79,8 @@ CLIs.
 
 `none` leaves existing soul configuration unchanged. `disconnect` removes the
 instruction files setup manages: soul symlinks that point into this repository, the
-Claude, Codex, Gemini, OpenCode, and Pi wrappers that setup generated, and
-`~/.agents/AGENTS.md`. The Claude, Codex, Gemini, and Pi wrappers also carry the
+Claude, Codex, Gemini, OpenCode, Pi, and Poly wrappers that setup generated, and
+`~/.agents/AGENTS.md`. The Claude, Codex, Gemini, Pi, and Poly wrappers also carry the
 engineering baseline and authority policy, so those go too. Rerun setup with
 `none` to restore them without a soul. `disconnect` preserves unrelated regular
 files and symlinks, and leaves hooks and MCP registrations in place.
@@ -96,7 +96,8 @@ narrow that down, which is useful when one CLI is unavailable or slow:
 ./setup.sh --skip=gemini none         # everything except Gemini
 ```
 
-Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex`, `opencode`, and `pi`.
+Valid names are `gemini`, `claude`, `antigravity` (alias `agy`), `codex`, `opencode`, `pi`, and
+`poly` for [Pi Poly Agent](#pi-poly-agent).
 Both flags take comma-separated lists and cannot be combined. The
 [optional tools](#optional-tools) add their own flags.
 
@@ -110,6 +111,7 @@ Both flags take comma-separated lists and cannot be combined. The
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | `~/.codex/skills/`, as skills |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.agents/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
 | Pi | `~/.pi/agent/AGENTS.md` | `~/.agents/skills/` | Requires an extension | `~/.pi/agent/prompts/` |
+| Pi Poly Agent | `~/.poly/agent/AGENTS.md` | `~/.agents/skills/` | Requires an extension | `~/.poly/agent/prompts/` |
 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
@@ -274,6 +276,28 @@ skills, prompts, and MCP configuration. Run `/reload` in Pi after setup.
 Pi core has no subagent loader, so setup skips agent manifests. An extension would
 need its own agent format and permissions mapping.
 
+### Pi Poly Agent
+
+[Pi Poly Agent](https://github.com/jabez007/pi-poly-agent) runs its own pinned Pi
+with a separate agent folder, its profile. Setup configures that profile as the
+`poly` client, with the same files and rules as Pi:
+
+```bash
+./setup.sh --only=poly none
+```
+
+The profile is `PI_POLY_PROFILE`, or `~/.poly/agent` when the variable is unset,
+the same choice Poly makes. Setup treats Poly as installed when `poly` is in `PATH`
+or the profile folder exists, which covers Poly run from a checkout. A soul
+activation writes Poly's `AGENTS.md` only then, so machines without Poly get no
+`~/.poly` folder. When setup creates the profile, only your user can read it, as
+when Poly creates it.
+
+Optional MCP servers go into the profile's `mcp.json`. Poly refuses to start with
+an `mcp.json` it hasn't been told to trust, so review the file and run
+`poly launch --trust-native-resources` once. Setup skips Pi's MCP version check for
+Poly, because Poly pins its own Pi.
+
 ### OpenCode
 
 Setup creates a marker-only `~/.config/opencode/AGENTS.md` when no soul is active.
@@ -426,6 +450,7 @@ The MCP registrations below use these user configuration files:
 | Antigravity CLI | `~/.gemini/config/mcp_config.json` | `antigravity` |
 | OpenCode | `~/.config/opencode/opencode.json` | `ide` |
 | Pi | `~/.pi/agent/mcp.json`, or under `PI_CODING_AGENT_DIR` | `ide` |
+| Pi Poly Agent | `~/.poly/agent/mcp.json`, or under `PI_POLY_PROFILE` | `ide` |
 
 Registration preserves unrelated settings, follows config symlinks, backs up files
 before changes, and adds no duplicate entries on reruns. Invalid JSON or TOML,

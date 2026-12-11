@@ -66,7 +66,7 @@ TOOLS = {
 FLOORPLAN_ID = "floorplan@floorplan"
 NATIVE_CLIENTS = ("claude", "codex")
 # These clients all read ~/.agents/skills, so one link there serves them all.
-SHARED_SKILL_CLIENTS = ("codex", "antigravity", "opencode", "pi")
+SHARED_SKILL_CLIENTS = ("codex", "antigravity", "opencode", "pi", "poly")
 SKILL_CLIENTS = ("claude", *SHARED_SKILL_CLIENTS)
 CLIENTS = (*SKILL_CLIENTS, "gemini")
 RECEIPT = ".agents-grimoire.json"

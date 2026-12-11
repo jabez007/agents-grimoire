@@ -21,7 +21,7 @@
 #   setup.sh --install-tokeneconomizer --with-tokeneconomizer none # install and enable TokenEconomizer
 #   setup.sh --only=codex --install-human-oversight-tools none # add optional human oversight tools
 #
-# CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
+# CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi, poly.
 # --only and --skip accept comma-separated lists and cannot be combined.
 # Codex setup always configures Approve for me with the workspace-write sandbox.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
@@ -79,12 +79,32 @@ PI_AGENT_HOME="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 case "$PI_AGENT_HOME" in
   '~/'*) PI_AGENT_HOME="$HOME/${PI_AGENT_HOME#\~/}" ;;
 esac
+# Pi Poly Agent runs its own pinned Pi with this profile as the agent folder.
+# Setup picks it the way Poly does, PI_POLY_PROFILE and then ~/.poly/agent, and
+# like Poly it does not expand a tilde in the variable.
+POLY_PROFILE="${PI_POLY_PROFILE:-$HOME/.poly/agent}"
+
+# Succeed when a CLI is installed. Poly also counts when its profile exists,
+# because Poly run from a checkout has no poly command on PATH.
+client_present() {
+  case "$1" in
+    antigravity) command -v agy &>/dev/null ;;
+    poly) command -v poly &>/dev/null || [ -d "$POLY_PROFILE" ] ;;
+    *) command -v "$1" &>/dev/null ;;
+  esac
+}
+
+# The profile holds Poly's credentials, and Poly creates it private to the
+# user. Setup does the same when it gets there first.
+make_poly_profile() {
+  (umask 077 && mkdir -p "$POLY_PROFILE")
+}
 
 # Where the primary personality is installed, one row per destination: the CLI
 # whose --only/--skip selection governs the row, the label shown in progress
-# output, and the path. Claude, Codex, Antigravity, Pi, and the shared AGENTS.md
-# receive generated wrappers at their paths, which add the baseline and authority
-# policy; OpenCode receives a direct soul link and loads the policies from its
+# output, and the path. Claude, Codex, Antigravity, Pi, Poly, and the shared
+# AGENTS.md receive generated wrappers at their paths, which add the baseline
+# and authority policy; OpenCode receives a direct soul link and loads the policies from its
 # config. Index-matched arrays rather than one delimited string, because a $HOME
 # containing the delimiter would corrupt the mapping.
 #
@@ -103,14 +123,15 @@ esac
 # not. Meanwhile section 5.1 installs Codex skills into ~/.agents/skills, so the
 # directory is not one CLI's either. Anything that honours the convention picks
 # the file up, so it is not withheld on the strength of which CLIs were named.
-SOUL_CLIS=(codex antigravity claude opencode pi all)
-SOUL_LABELS=(Codex Antigravity Claude OpenCode Pi "shared AGENTS.md")
+SOUL_CLIS=(codex antigravity claude opencode pi poly all)
+SOUL_LABELS=(Codex Antigravity Claude OpenCode Pi Poly "shared AGENTS.md")
 SOUL_TARGETS=(
   "$HOME/.codex/AGENTS.md"
   "$HOME/.gemini/config/AGENTS.md"
   "$HOME/.claude/CLAUDE.md"
   "$HOME/.config/opencode/AGENTS.md"
   "$PI_AGENT_HOME/AGENTS.md"
+  "$POLY_PROFILE/AGENTS.md"
   "$HOME/.agents/AGENTS.md"
 )
 
@@ -120,7 +141,10 @@ soul_row_enabled() {
   local cli="$1"
 
   [ "$cli" = all ] && return 0
-  cli_enabled "$cli"
+  cli_enabled "$cli" || return 1
+  # Other rows are written whether or not their CLI is installed. A Poly row
+  # would create ~/.poly on every machine, so it waits until Poly is present.
+  [ "$cli" != poly ] || client_present poly
 }
 
 is_project_soul_link() {
@@ -181,7 +205,7 @@ is_project_soul_config() {
       is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$ANTIGRAVITY_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
-    pi)
+    pi | poly)
       is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$PI_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
@@ -532,12 +556,10 @@ SHARED_SKILLS_DIR="$HOME/.agents/skills"
 # Succeed when this run configures an installed CLI that reads the shared
 # skills folder.
 uses_shared_skills() {
-  local cli command
+  local cli
 
-  for cli in codex antigravity opencode pi; do
-    command="$cli"
-    [ "$cli" != antigravity ] || command=agy
-    if cli_enabled "$cli" && command -v "$command" &>/dev/null; then
+  for cli in codex antigravity opencode pi poly; do
+    if cli_enabled "$cli" && client_present "$cli"; then
       return 0
     fi
   done
@@ -948,10 +970,10 @@ parse_cli_list() {
     [ -n "$name" ] || continue
     case "$name" in
     agy | antigravity) normalized="antigravity" ;;
-    gemini | claude | codex | opencode | pi) normalized="$name" ;;
+    gemini | claude | codex | opencode | pi | poly) normalized="$name" ;;
     *)
       echo "Error: unknown CLI '$name'." >&2
-      echo "Valid names: gemini, claude, antigravity (alias: agy), codex, opencode, pi" >&2
+      echo "Valid names: gemini, claude, antigravity (alias: agy), codex, opencode, pi, poly" >&2
       exit 1
       ;;
     esac
@@ -1117,12 +1139,10 @@ cli_enabled() {
 
 # Run a callback for each installed client admitted by --only/--skip.
 for_selected_client() {
-  local callback="$1" selected_cli selected_command
-  for selected_cli in codex gemini claude antigravity opencode pi; do
+  local callback="$1" selected_cli
+  for selected_cli in codex gemini claude antigravity opencode pi poly; do
     cli_enabled "$selected_cli" || continue
-    selected_command="$selected_cli"
-    [ "$selected_cli" != antigravity ] || selected_command=agy
-    command -v "$selected_command" &>/dev/null || continue
+    client_present "$selected_cli" || continue
     "$callback" "$selected_cli"
   done
 }
@@ -1132,7 +1152,7 @@ if [ "${#OVERSIGHT_ARGS[@]}" -gt 0 ]; then
   select_oversight_client() { oversight_clients+=(--client "$1"); }
   if [ "${OVERSIGHT_ARGS[0]}" = remove ]; then
     # Skill links can be removed after the harness binary has been uninstalled.
-    for oversight_client in codex gemini claude antigravity opencode pi; do
+    for oversight_client in codex gemini claude antigravity opencode pi poly; do
       if cli_enabled "$oversight_client"; then
         select_oversight_client "$oversight_client"
       fi
@@ -1159,7 +1179,7 @@ report_no_selected_cli() {
   elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
     echo "Error: no supported Agent CLI found in PATH after skipping ${SKIP_CLIS[*]}." >&2
   else
-    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode, pi) found in PATH." >&2
+    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode, pi, poly) found in PATH." >&2
     echo "Please install at least one supported CLI to link these skills." >&2
   fi
 }
@@ -1750,7 +1770,11 @@ link_soul_for() {
     return 0
   fi
 
-  mkdir -p "$(dirname "$target")"
+  if [ "$cli" = poly ]; then
+    make_poly_profile
+  else
+    mkdir -p "$(dirname "$target")"
+  fi
   if [ -L "$target" ] || [ -f "$target" ]; then
     echo "  Updating existing $label personality link..."
   fi
@@ -1760,7 +1784,7 @@ link_soul_for() {
     write_copy_wrapper "$target" "$CODEX_WRAPPER_MARKER" "$SOUL_SRC"
   elif [ "$cli" = antigravity ]; then
     write_copy_wrapper "$target" "$ANTIGRAVITY_WRAPPER_MARKER" "$SOUL_SRC"
-  elif [ "$cli" = pi ]; then
+  elif [ "$cli" = pi ] || [ "$cli" = poly ]; then
     write_copy_wrapper "$target" "$PI_WRAPPER_MARKER" "$SOUL_SRC"
   elif [ "$cli" = all ]; then
     write_copy_wrapper "$target" "$SHARED_WRAPPER_MARKER" "$SOUL_SRC"
@@ -2223,17 +2247,20 @@ EOF
   fi
 fi
 
-# 5.6 Pi coding agent
-if cli_enabled pi && command -v pi &>/dev/null; then
-  echo "Configuring Pi..."
+# 5.6 Pi coding agent, standalone and inside Pi Poly Agent
+# Configure one Pi agent folder. Pi reads skills from the shared folder, linked
+# above, whatever its agent folder is.
+configure_pi_agent_home() {
+  local label="$1" agent_home="$2"
+  local cmd_file cmd_basename cmd_desc escaped_cmd_desc cmd_prompt
+
+  echo "Configuring $label..."
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
-    refresh_copy_wrapper Pi "$PI_AGENT_HOME/AGENTS.md" "$PI_WRAPPER_MARKER"
+    refresh_copy_wrapper "$label" "$agent_home/AGENTS.md" "$PI_WRAPPER_MARKER"
   fi
 
-  mkdir -p "$PI_AGENT_HOME/prompts"
-  # Pi reads the shared skills folder, linked above, whatever its agent
-  # folder is.
-  unlink_skills_from "$PI_AGENT_HOME/skills"
+  mkdir -p "$agent_home/prompts"
+  unlink_skills_from "$agent_home/skills"
 
   # Pi templates do not execute Gemini's !{command} substitutions, so the
   # prompt asks the model to run those commands, and keeps Pi's argument
@@ -2249,16 +2276,33 @@ if cli_enabled pi && command -v pi &>/dev/null; then
     {
       printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" '---'
       printf '%s\n' "$cmd_prompt"
-    } >"$PI_AGENT_HOME/prompts/$cmd_basename.md"
+    } >"$agent_home/prompts/$cmd_basename.md"
     LINKED_ANY=true
   done
   echo "  Skipping agents: Pi core has no subagent loader."
+}
+
+if cli_enabled pi && client_present pi; then
+  configure_pi_agent_home Pi "$PI_AGENT_HOME"
+fi
+if cli_enabled poly && client_present poly; then
+  make_poly_profile
+  configure_pi_agent_home Poly "$POLY_PROFILE"
 fi
 
 # Register stdio commands without starting servers or indexing this checkout.
 # MemPalace activation also includes its supported hooks and transcript backfill.
 configure_optional_mcp() {
   local selected_cli="$1"
+  # Poly's Pi reads mcp.json from the Poly profile, so the Pi installers write
+  # there. Poly loads no native resources until the user trusts them.
+  if [ "$selected_cli" = poly ]; then
+    make_poly_profile
+    echo "  Poly profile $POLY_PROFILE:"
+    PI_CODING_AGENT_DIR="$POLY_PROFILE" configure_optional_mcp pi
+    echo "  Poly: review $POLY_PROFILE/mcp.json, then run 'poly launch --trust-native-resources' once."
+    return 0
+  fi
   if [ "$WITH_SERENA" = true ]; then
     if [ "$INSTALL_SERENA" = true ]; then
       python3 "$PROJECT_ROOT/mcp/install-serena.py" --installed "$selected_cli" "$SERENA_SERVER"

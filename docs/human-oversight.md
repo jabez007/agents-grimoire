@@ -47,6 +47,7 @@ links at the destination and reports conflicts.
 | Claude Code | Native user plugin | `~/.claude/skills/` or `$CLAUDE_CONFIG_DIR/skills/` | Outside this validation |
 | Codex | Native user plugin | `~/.agents/skills/` | Reads the shared links it creates |
 | Pi | Standalone or switch harness | `~/.agents/skills/` | Reads it whatever `PI_CODING_AGENT_DIR` is |
+| Pi Poly Agent | Standalone or switch harness | `~/.agents/skills/` | Its Pi reads the shared links |
 | OpenCode | Standalone or switch harness | `~/.agents/skills/` | Also reads `~/.claude/skills/` and keeps the `~/.agents/skills/` copy of a duplicate |
 | Gemini CLI | Standalone or switch harness | No direct registration | Discovers both skills from `~/.agents/skills/` |
 | Antigravity | Standalone or switch harness | `~/.agents/skills/` | Reads the shared links |

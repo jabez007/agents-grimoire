@@ -246,6 +246,15 @@ class Setup(unittest.TestCase):
         self.setup("remove", "hunk", "--only=agy")
         self.assertFalse(link.is_symlink())
 
+    def test_poly_profile_without_a_command_reads_the_shared_folder(self):
+        (self.home / ".poly/agent").mkdir(parents=True)
+        output = self.setup("install", "hunk", "--only=poly")
+        self.assertNotIn("unsupported", output)
+        link = self.home / ".agents/skills/hunk-review"
+        self.assertEqual(link.readlink(), self.cache / "hunk/hunk-review")
+        self.setup("remove", "hunk", "--only=poly")
+        self.assertFalse(link.is_symlink())
+
     def test_old_opencode_and_pi_links_move_to_the_shared_folder(self):
         old_links = {
             self.home / ".config/opencode/skills/hunk-review": self.cache / "hunk/hunk-review",

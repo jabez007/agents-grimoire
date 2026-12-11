@@ -26,7 +26,7 @@ class SetupTests(unittest.TestCase):
         self.home.mkdir()
         self.bin.mkdir()
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin")
-        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"):
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_POLY_PROFILE", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
         # Setup's python3 must be 3.11+, like the one running this test. The
         # system python3 in /usr/bin can be older.
@@ -36,6 +36,7 @@ class SetupTests(unittest.TestCase):
         self.stub("uvx", "exit 99")
         self.stub("npm", "exit 99")
         self.pi = self.home / ".pi/agent"
+        self.poly = self.home / ".poly/agent"
 
     def stub(self, name, body="exit 0"):
         path = self.bin / name
@@ -167,6 +168,49 @@ class SetupTests(unittest.TestCase):
         self.setup("--only=pi", "--with-serena", "none")
         self.assertTrue((self.home / "my pi/AGENTS.md").exists())
         self.assertTrue((self.home / "my pi/mcp.json").exists())
+
+    def test_poly_profile_gets_the_pi_files_in_a_private_folder(self):
+        (self.bin / "pi").unlink()
+        self.stub("poly")
+        result = self.setup("--only=poly", "none")
+        wrapper = (self.poly / "AGENTS.md").read_text()
+        self.assertIn("managed Pi instructions", wrapper)
+        self.assertIn((PROJECT_ROOT / "instructions/authority.md").read_text(), wrapper)
+        self.assertIn("$ARGUMENTS", (self.poly / "prompts/commit.md").read_text())
+        self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.poly.parent.stat().st_mode & 0o777, 0o700)
+        self.assertTrue((self.home / ".agents/skills/unslop").is_symlink())
+        self.assertIn("Configuring Poly...", result.stdout)
+        self.assertFalse((self.home / ".pi").exists())
+
+    def test_poly_soul_row_waits_for_poly(self):
+        self.setup("faolan")
+        self.assertTrue((self.pi / "AGENTS.md").exists())
+        self.assertFalse((self.home / ".poly").exists())
+        result = self.setup("--only=poly", "none", success=False)
+        self.assertIn("none of the selected CLIs (poly)", result.stderr)
+        # Poly run from a checkout has a profile but no poly command.
+        self.poly.mkdir(parents=True)
+        self.setup("--only=poly", "faolan")
+        self.assertIn((PROJECT_ROOT / "souls/faolan.md").read_text(), (self.poly / "AGENTS.md").read_text())
+        self.setup("--only=poly", "disconnect")
+        self.assertFalse((self.poly / "AGENTS.md").exists())
+        self.assertIn("<!-- soul:", (self.pi / "AGENTS.md").read_text())
+
+    def test_poly_mcp_goes_to_the_named_profile_with_a_trust_hint(self):
+        profile = self.root / "work profile"
+        self.env["PI_POLY_PROFILE"] = str(profile)
+        self.env["PI_CODING_AGENT_DIR"] = str(self.root / "plain pi")
+        self.stub("poly")
+        # Poly pins its own Pi, so the standalone Pi's MCP check does not apply.
+        self.stub("pi", 'echo "pi --help"')
+        result = self.setup("--only=poly", "--with-serena", "none")
+        config = json.loads((profile / "mcp.json").read_text())
+        self.assertIn("serena", config["mcpServers"])
+        self.assertIn("poly launch --trust-native-resources", result.stdout)
+        self.assertTrue((profile / "AGENTS.md").is_file())
+        self.assertFalse((self.root / "plain pi").exists())
+        self.assertFalse((self.home / ".poly").exists())
 
 
 class SerenaConfigTests(unittest.TestCase):

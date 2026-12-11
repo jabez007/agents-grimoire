@@ -1001,7 +1001,9 @@ Run the full automated suite with:
 
 Verification requires Python 3.11 or newer. Every check uses temporary home
 directories and local fixtures. None installs packages, downloads tools, or
-reads your history. `verify.sh` runs these, and each can also run on its own:
+reads your history. The `verify` GitHub Actions workflow runs `verify.sh` on
+every pull request and on pushes to `master`, in a `python:3.12-slim` container.
+`verify.sh` runs these, and each can also run on its own:
 
 | Command | Checks |
 | :--- | :--- |

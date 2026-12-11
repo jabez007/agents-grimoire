@@ -55,9 +55,11 @@ class SetupTests(unittest.TestCase):
         self.assertIn("managed Pi instructions", wrapper)
         self.assertIn((PROJECT_ROOT / "instructions/baseline.md").read_text(), wrapper)
         self.assertIn((PROJECT_ROOT / "instructions/authority.md").read_text(), wrapper)
+        # Pi reads ~/.agents/skills whatever its agent folder is.
         for skill in (PROJECT_ROOT / "skills").iterdir():
             if skill.is_dir():
-                self.assertEqual((self.pi / "skills" / skill.name).readlink(), skill)
+                self.assertEqual((self.home / ".agents/skills" / skill.name).readlink(), skill)
+        self.assertFalse((self.pi / "skills").exists())
         prompt = (self.pi / "prompts/commit.md").read_text()
         self.assertIn("Run `git diff --staged` and read its output.", prompt)
         self.assertIn("$ARGUMENTS", prompt)
@@ -92,16 +94,20 @@ class SetupTests(unittest.TestCase):
 
     def test_pi_pruning_collisions_and_selection(self):
         self.setup("--only=pi", "none")
-        skill = self.pi / "skills/unslop"
+        shared = self.home / ".agents/skills"
+        skill = shared / "unslop"
         skill.unlink()
         skill.mkdir()
         (skill / "SKILL.md").write_text("Personal skill")
-        stale = self.pi / "skills/retired"
+        stale = shared / "retired"
         stale.symlink_to(PROJECT_ROOT / "skills/retired")
         self.stub("codex")
+        # Codex reads the shared folder too, so a run without Pi still prunes
+        # it, but leaves Pi's soul alone.
         self.setup("--skip=pi", "trace")
-        self.assertTrue(stale.is_symlink())
+        self.assertFalse(stale.is_symlink())
         self.assertNotIn("<!-- soul:", (self.pi / "AGENTS.md").read_text())
+        stale.symlink_to(PROJECT_ROOT / "skills/retired")
         result = self.setup("--only=pi", "none")
         self.assertFalse(stale.is_symlink())
         self.assertEqual((skill / "SKILL.md").read_text(), "Personal skill")

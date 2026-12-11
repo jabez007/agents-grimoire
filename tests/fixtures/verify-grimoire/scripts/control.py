@@ -67,9 +67,10 @@ def run(command, source, state, evidence):
         policy = (source / "instructions/authority.md").read_text()
         if policy not in (pi_home / "AGENTS.md").read_text():
             raise ValueError("Installed authority policy differs from source")
+        # Pi reads skills from the shared folder, not its agent folder.
         skills = sorted(path for path in (source / "skills").iterdir() if path.is_dir())
         for skill in skills:
-            installed = pi_home / "skills" / skill.name
+            installed = state / "home/.agents/skills" / skill.name
             if not installed.is_symlink() or installed.resolve() != skill.resolve():
                 raise ValueError(f"Wrong installed skill link: {skill.name}")
         prompt = (pi_home / "prompts/commit.md").read_text()

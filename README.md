@@ -105,13 +105,23 @@ Both flags take comma-separated lists and cannot be combined. The
 | :--- | :--- | :--- | :--- | :--- |
 | Gemini CLI | None | Gemini skill linker | None, see [pruning](#pruning) | `~/.gemini/commands/` |
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/commands/` |
-| Antigravity CLI | `~/.gemini/config/AGENTS.md` | `~/.gemini/antigravity/skills/`, `~/.gemini/antigravity-cli/skills/` | `~/.gemini/config/agents/` | None |
+| Antigravity CLI | `~/.gemini/config/AGENTS.md` | `~/.agents/skills/` | `~/.gemini/config/agents/` | None |
 | Codex CLI | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `~/.codex/agents/` | Exposed through skills or plugins |
-| OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
-| Pi | `~/.pi/agent/AGENTS.md` | `~/.pi/agent/skills/` | Requires an extension | `~/.pi/agent/prompts/` |
+| OpenCode | `~/.config/opencode/AGENTS.md` | `~/.agents/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/commands/` |
+| Pi | `~/.pi/agent/AGENTS.md` | `~/.agents/skills/` | Requires an extension | `~/.pi/agent/prompts/` |
 
 Source files remain in this repository. Setup links files where the target CLI supports
 symlinks and generates target-specific formats where conversion is required.
+
+Codex, Antigravity, OpenCode, and Pi all read skills from `~/.agents/skills/`, so setup
+links each skill there once when any of them is selected and installed. Pi reads that
+folder even when `PI_CODING_AGENT_DIR` points elsewhere, as it does under Poly. Claude
+Code reads only `~/.claude/skills/`, so it gets its own links. OpenCode also reads
+`~/.claude/skills/` and keeps one copy of each skill, preferring `~/.agents/skills/`.
+Earlier versions also linked skills into `~/.gemini/antigravity/skills/`,
+`~/.gemini/antigravity-cli/skills/`, `~/.config/opencode/skills/`, and Pi's
+`skills/` folder. A run for that CLI removes the links there that point at this
+repository's skills, and keeps everything else.
 
 Whenever Codex is selected and installed, setup sets its global permission default
 to **Approve for me** in `$CODEX_HOME/config.toml`, defaulting to
@@ -279,11 +289,9 @@ confirmation. When stdin is not a terminal, no one can answer that prompt, so se
 passes `--consent` instead of waiting. Run setup from a terminal to answer it yourself.
 
 Gemini also reads skills from `~/.agents/skills/`. If a skill is in both places, Gemini
-reports a conflict every time it starts. So setup handles Codex first, then links into
-Gemini only the skills that `~/.agents/skills/` doesn't already have. It also removes
-links that earlier runs left in `~/.gemini/skills/` for skills now found there.
-Antigravity setup links skills only into Antigravity's own directories, not into
-`~/.gemini/skills/`, because Gemini reads that directory too.
+reports a conflict every time it starts. So setup fills the shared folder first, then
+links into Gemini only the skills that `~/.agents/skills/` doesn't already have. It also
+removes links that earlier runs left in `~/.gemini/skills/` for skills now found there.
 
 Setup generates `~/.gemini/config/AGENTS.md` for Antigravity with copies of the
 baseline, the soul, and the authority policy, the same way it does for Codex, because

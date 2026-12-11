@@ -226,13 +226,17 @@ grep -Fq "Preserved remaining agent files for manual cleanup: $LEGACY_AGY_AGENTS
   "$TEST_ROOT/legacy-agy-agents.out"
 rm -r "$LEGACY_AGY_AGENTS/vue-artisan"
 
+# Codex, Antigravity, OpenCode, and Pi all read ~/.agents/skills, and Claude
+# Code reads only its own folder, so those are the only two skill folders.
+LEGACY_SKILL_DIRS=(
+  "$FAKE_HOME/.config/opencode/skills"
+  "$FAKE_HOME/.gemini/antigravity/skills"
+  "$FAKE_HOME/.gemini/antigravity-cli/skills"
+)
 for skill_name in strand-weaver api-design deployment-patterns; do
   EXPECTED_LINKS=(
     "$FAKE_HOME/.claude/skills/$skill_name"
     "$FAKE_HOME/.agents/skills/$skill_name"
-    "$FAKE_HOME/.config/opencode/skills/$skill_name"
-    "$FAKE_HOME/.gemini/antigravity/skills/$skill_name"
-    "$FAKE_HOME/.gemini/antigravity-cli/skills/$skill_name"
   )
 
   for link_path in "${EXPECTED_LINKS[@]}"; do
@@ -248,7 +252,67 @@ for skill_name in strand-weaver api-design deployment-patterns; do
   # Gemini finds these in ~/.agents/skills, and Antigravity no longer links
   # into ~/.gemini/skills, so nothing duplicates them there.
   test ! -e "$FAKE_HOME/.gemini/skills/$skill_name"
+  for skill_dir in "${LEGACY_SKILL_DIRS[@]}"; do
+    test ! -e "$skill_dir/$skill_name" || {
+      echo "setup smoke test failed: $skill_dir/$skill_name duplicates ~/.agents/skills" >&2
+      exit 1
+    }
+  done
 done
+
+# Earlier runs also linked skills into each of those CLIs' own folders. A run
+# for the CLI removes its folder's links into this repository's skills, stale
+# ones included, and keeps everything else there.
+plant_legacy_skill_links() {
+  mkdir -p "$1/personal-skill"
+  ln -sfn "$PROJECT_ROOT/skills/tdd" "$1/tdd"
+  ln -sfn "$PROJECT_ROOT/skills/retired-skill" "$1/retired-skill"
+  ln -sfn "$PROJECT_ROOT/skills/unslop" "$1/old-unslop-name"
+  ln -sfn "$TEST_ROOT/elsewhere-skill" "$1/personal-link"
+}
+check_legacy_skill_links_removed() {
+  local skill_dir="$1" output="$2"
+
+  test ! -L "$skill_dir/tdd" && test ! -L "$skill_dir/retired-skill" &&
+    test ! -L "$skill_dir/old-unslop-name" || {
+    echo "setup smoke test failed: setup left its skill links in $skill_dir" >&2
+    exit 1
+  }
+  test -d "$skill_dir/personal-skill"
+  test -L "$skill_dir/personal-link"
+  grep -Fq "removed (now in ~/.agents/skills): $skill_dir/tdd" "$output"
+  rm -r "$skill_dir/personal-skill" "$skill_dir/personal-link"
+}
+for skill_dir in "${LEGACY_SKILL_DIRS[@]}"; do
+  plant_legacy_skill_links "$skill_dir"
+done
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=opencode none >"$TEST_ROOT/legacy-skills-opencode.out" 2>&1
+check_legacy_skill_links_removed "$FAKE_HOME/.config/opencode/skills" "$TEST_ROOT/legacy-skills-opencode.out"
+test -L "$FAKE_HOME/.gemini/antigravity/skills/tdd"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/legacy-skills-agy.out" 2>&1
+check_legacy_skill_links_removed "$FAKE_HOME/.gemini/antigravity/skills" "$TEST_ROOT/legacy-skills-agy.out"
+check_legacy_skill_links_removed "$FAKE_HOME/.gemini/antigravity-cli/skills" "$TEST_ROOT/legacy-skills-agy.out"
+
+# A run for any one of those CLIs fills the shared folder by itself.
+mv "$FAKE_HOME/.agents/skills" "$FAKE_HOME/.agents/skills.aside"
+ln -s /bin/true "$FAKE_BIN/pi"
+PI_SKILLS_DIR="$FAKE_HOME/.pi/agent/skills"
+for shared_cli in agy opencode pi; do
+  [ "$shared_cli" != pi ] || plant_legacy_skill_links "$PI_SKILLS_DIR"
+  HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+    "$PROJECT_ROOT/setup.sh" --only="$shared_cli" none >"$TEST_ROOT/shared-skills-$shared_cli.out" 2>&1
+  test "$(readlink "$FAKE_HOME/.agents/skills/tdd")" = "$PROJECT_ROOT/skills/tdd" || {
+    echo "setup smoke test failed: --only=$shared_cli did not fill ~/.agents/skills" >&2
+    exit 1
+  }
+  rm -r "$FAKE_HOME/.agents/skills"
+done
+check_legacy_skill_links_removed "$PI_SKILLS_DIR" "$TEST_ROOT/shared-skills-pi.out"
+rm "$FAKE_BIN/pi"
+rm -r "$FAKE_HOME/.pi"
+mv "$FAKE_HOME/.agents/skills.aside" "$FAKE_HOME/.agents/skills"
 
 # A dangling instruction link does not establish ownership of its directory.
 # Preserve regular files, hidden files, and unrelated links during pruning.
@@ -326,9 +390,6 @@ fi
 STALE_SKILL_DIRS=(
   "$FAKE_HOME/.claude/skills"
   "$FAKE_HOME/.agents/skills"
-  "$FAKE_HOME/.config/opencode/skills"
-  "$FAKE_HOME/.gemini/antigravity/skills"
-  "$FAKE_HOME/.gemini/antigravity-cli/skills"
 )
 GEMINI_SKILLS_DIR="$FAKE_HOME/.gemini/skills"
 mkdir -p "$GEMINI_SKILLS_DIR"
@@ -351,18 +412,15 @@ test -L "$RETIRED_AGENT/retired-agent.md"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --skip=gemini,antigravity none >"$TEST_ROOT/prune-skip.out" 2>&1
 test ! -L "$FAKE_HOME/.agents/skills/retired-skill"
-test ! -L "$FAKE_HOME/.config/opencode/skills/retired-skill"
-for skill_dir in "${STALE_SKILL_DIRS[@]:3}" "$GEMINI_SKILLS_DIR"; do
-  test -L "$skill_dir/retired-skill"
-done
+test -L "$GEMINI_SKILLS_DIR/retired-skill"
 test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
 test -L "$RETIRED_AGENT/retired-agent.md"
 
+# Antigravity reads the shared folder, so an Antigravity-only run prunes it.
+ln -s "$PROJECT_ROOT/skills/retired-skill" "$FAKE_HOME/.agents/skills/retired-skill"
 HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/prune-agy.out" 2>&1
-for skill_dir in "${STALE_SKILL_DIRS[@]:3}"; do
-  test ! -L "$skill_dir/retired-skill"
-done
+test ! -L "$FAKE_HOME/.agents/skills/retired-skill"
 test -L "$GEMINI_SKILLS_DIR/retired-skill"
 test ! -L "$RETIRED_AGENT/retired-agent.md"
 test -L "$FAKE_HOME/.gemini/commands/retired-command.toml"
@@ -411,7 +469,7 @@ for skill_dir in "${STALE_SKILL_DIRS[@]}"; do
   grep -Fq "Skill not linked; preserving existing path: $skill_dir/tdd" "$TEST_ROOT/skill-collisions.out"
   test "$(readlink "$skill_dir/strand-weaver")" = "$PROJECT_ROOT/skills/strand-weaver"
 done
-grep -Fq 'Setup complete with warnings: 10 skill links skipped' "$TEST_ROOT/skill-collisions.out"
+grep -Fq 'Setup complete with warnings: 4 skill links skipped' "$TEST_ROOT/skill-collisions.out"
 if grep -Fq 'Setup complete!' "$TEST_ROOT/skill-collisions.out"; then
   echo "setup smoke test failed: skill collisions reported unqualified success" >&2
   exit 1

@@ -524,6 +524,47 @@ link_skill() {
   LINKED_ANY=true
 }
 
+# Codex, Antigravity, OpenCode, and Pi all read skills from ~/.agents/skills,
+# so setup links skills there once for all of them. Claude Code reads only
+# ~/.claude/skills and gets its own links.
+SHARED_SKILLS_DIR="$HOME/.agents/skills"
+
+# Succeed when this run configures an installed CLI that reads the shared
+# skills folder.
+uses_shared_skills() {
+  local cli command
+
+  for cli in codex antigravity opencode pi; do
+    command="$cli"
+    [ "$cli" != antigravity ] || command=agy
+    if cli_enabled "$cli" && command -v "$command" &>/dev/null; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Earlier runs also linked skills into each CLI's own folder, which now only
+# duplicates the shared folder. Remove this repository's skill links from one
+# such folder: stale ones, and ones whose skill the shared folder now holds.
+# Leave anything else, including links to skills elsewhere.
+unlink_skills_from() {
+  local dir="$1" entry link_target
+
+  [ -d "$dir" ] || return 0
+  for entry in "$dir"/*; do
+    [ -L "$entry" ] || continue
+    link_target="$(readlink "$entry")"
+    case "$link_target" in
+    "$SKILLS_DIR"/*) ;;
+    *) continue ;;
+    esac
+    if [ ! -e "$entry" ] || [ -e "$SHARED_SKILLS_DIR/$(basename "$link_target")" ]; then
+      rm -f "$entry" && echo "    removed (now in ~/.agents/skills): $entry"
+    fi
+  done
+}
+
 # Link every skill directory into one destination directory.
 link_skills_into() {
   local dest_dir="$1" skill
@@ -1704,6 +1745,14 @@ fi
 LINKED_ANY=false
 SKIPPED_SKILLS=0
 
+# 5.0 Shared skills. Runs before the CLI blocks: Gemini links only the skills
+# the shared folder lacks, and the other blocks remove their old links only
+# for skills the shared folder holds.
+if uses_shared_skills && [ -d "$SKILLS_DIR" ]; then
+  echo "Linking skills to ~/.agents/skills..."
+  link_skills_into "$SHARED_SKILLS_DIR"
+fi
+
 # 5.1 Codex CLI
 if cli_enabled codex && command -v codex &>/dev/null; then
   echo "Configuring Codex CLI..."
@@ -1713,12 +1762,6 @@ if cli_enabled codex && command -v codex &>/dev/null; then
   # authority policy reach it only through the generated wrapper.
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
     refresh_copy_wrapper Codex "$HOME/.codex/AGENTS.md" "$CODEX_WRAPPER_MARKER"
-  fi
-
-  # Link skills to the shared user scope that Codex discovers.
-  if [ -d "$SKILLS_DIR" ]; then
-    echo "  Linking skills to ~/.agents/skills..."
-    link_skills_into "$HOME/.agents/skills"
   fi
 
   # Install Agents for Codex (Expects ~/.codex/agents/{name}.toml)
@@ -1762,7 +1805,7 @@ if cli_enabled gemini && command -v gemini &>/dev/null; then
 
   # Link Skills
   echo "Linking skills from: $SKILLS_DIR"
-  # Gemini also reads ~/.agents/skills, where Codex setup links these skills.
+  # Gemini also reads ~/.agents/skills, where section 5.0 links these skills.
   # A skill in both places makes Gemini report a conflict on every start, so
   # link only the skills ~/.agents/skills lacks, and remove links an earlier
   # run left in ~/.gemini/skills for the rest. Earlier Antigravity runs also
@@ -1981,23 +2024,11 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
   # Link skills to Antigravity's own skill directories. ~/.gemini/skills is
   # left to Gemini setup: Gemini reads it, so a link there would duplicate
   # skills Gemini already finds in ~/.agents/skills.
-  SKILL_TARGETS=(
-    "$HOME/.gemini/antigravity/skills"
-    "$HOME/.gemini/antigravity-cli/skills"
-  )
   AGY_AGENTS_HOME="$HOME/.gemini/config/agents"
 
-  ## make sure skills directories exist
-  for target in "${SKILL_TARGETS[@]}"; do
-    mkdir -p "$target"
-  done
-
-  if [ -d "$SKILLS_DIR" ]; then
-    for target in "${SKILL_TARGETS[@]}"; do
-      echo "  Linking skills to: $target"
-      link_skills_into "$target"
-    done
-  fi
+  # Antigravity reads the shared skills folder, linked above.
+  unlink_skills_from "$HOME/.gemini/antigravity/skills"
+  unlink_skills_from "$HOME/.gemini/antigravity-cli/skills"
 
   # Install agents as Markdown files in the global agent folder that the
   # Antigravity CLI and app share. Antigravity rejects an agent whose tools it
@@ -2064,11 +2095,8 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
     echo "  Add these paths to \"instructions\" in $OPENCODE_CONFIG_PATH: $BASELINE_POLICY $AUTHORITY_POLICY"
   fi
 
-  # Link Skills to OpenCode's native global discovery path.
-  if [ -d "$SKILLS_DIR" ]; then
-    echo "  Linking skills to: $OPENCODE_HOME/skills..."
-    link_skills_into "$OPENCODE_HOME/skills"
-  fi
+  # OpenCode reads the shared skills folder, linked above.
+  unlink_skills_from "$OPENCODE_HOME/skills"
 
   # Install Agents as OpenCode subagents.
   if [ -d "$AGENTS_DIR" ]; then
@@ -2131,7 +2159,9 @@ if cli_enabled pi && command -v pi &>/dev/null; then
   fi
 
   mkdir -p "$PI_AGENT_HOME/prompts"
-  link_skills_into "$PI_AGENT_HOME/skills"
+  # Pi reads the shared skills folder, linked above, whatever its agent
+  # folder is.
+  unlink_skills_from "$PI_AGENT_HOME/skills"
 
   # Pi templates do not execute Gemini's !{command} substitutions. Ask the
   # model to run those commands instead, and keep Pi's argument placeholder.
@@ -2204,15 +2234,13 @@ if [ "$LINKED_ANY" = true ]; then
     prune_project_links "$HOME/.claude/skills"
     prune_retired_agents "$HOME/.claude/agents" .md
   fi
+  if uses_shared_skills; then
+    prune_project_links "$SHARED_SKILLS_DIR"
+  fi
   if cli_enabled codex && command -v codex &>/dev/null; then
-    prune_project_links "$HOME/.agents/skills"
     prune_retired_agents "$HOME/.codex/agents" .toml
   fi
-  if cli_enabled pi && command -v pi &>/dev/null; then
-    prune_project_links "$PI_AGENT_HOME/skills"
-  fi
   if cli_enabled opencode && command -v opencode &>/dev/null; then
-    prune_project_links "$HOME/.config/opencode/skills"
     prune_retired_agents "$HOME/.config/opencode/agents" .md
   fi
   if cli_enabled gemini && command -v gemini &>/dev/null; then
@@ -2223,8 +2251,6 @@ if [ "$LINKED_ANY" = true ]; then
   fi
   if cli_enabled antigravity && command -v agy &>/dev/null; then
     prune_agent_copies "$HOME/.gemini/agents"
-    prune_project_links "$HOME/.gemini/antigravity/skills"
-    prune_project_links "$HOME/.gemini/antigravity-cli/skills"
     # Runs before the stale-link loop below, so that loop can then remove
     # the emptied agent directory.
     prune_retired_agents "$HOME/.gemini/antigravity/agents" /agent.json

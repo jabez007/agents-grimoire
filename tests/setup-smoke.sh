@@ -193,6 +193,31 @@ done
 grep -Fqx 'My own note.' "$GEMINI_AGENTS/vue-artisan.md"
 rm -f "$GEMINI_AGENTS/vue-artisan.md"
 
+# When ~/.gemini/agents is this checkout's agents folder, through a link to the
+# folder or to a folder above it, each manifest matches itself. Setup must not
+# prune the sources. A copy of the project stands in for the checkout, so a
+# failure deletes nothing in it.
+for linked in agents parent; do
+  linked_root="$TEST_ROOT/linked-$linked"
+  mkdir -p "$linked_root/project" "$linked_root/home/.gemini"
+  git -C "$PROJECT_ROOT" ls-files -z | (cd "$PROJECT_ROOT" && tar --null -T - -cf -) |
+    tar -xf - -C "$linked_root/project"
+  if [ "$linked" = agents ]; then
+    ln -s "$linked_root/project/agents" "$linked_root/home/.gemini/agents"
+  else
+    rmdir "$linked_root/home/.gemini"
+    ln -s "$linked_root/project" "$linked_root/home/.gemini"
+  fi
+  HOME="$linked_root/home" PATH="$FAKE_BIN:/usr/bin:/bin" \
+    "$linked_root/project/setup.sh" --only=antigravity none >"$linked_root/setup.out" 2>&1
+  for manifest in "$PROJECT_ROOT"/agents/*.md; do
+    cmp -s "$manifest" "$linked_root/project/agents/$(basename "$manifest")" || {
+      echo "setup smoke test failed: linked $linked pruned $(basename "$manifest")" >&2
+      exit 1
+    }
+  done
+done
+
 # Antigravity agents are Markdown files whose tools list allows only the
 # Antigravity tools of the manifest's capabilities, plus reading files.
 AGY_AGENTS="$FAKE_HOME/.gemini/config/agents"

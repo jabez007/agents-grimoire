@@ -431,7 +431,8 @@ Antigravity reads that directory too, and it won't start an agent whose manifest
 a tool it doesn't know, which every Gemini manifest did. Setup no longer installs
 agents there. An Antigravity run deletes each file there that matches a committed
 version of its manifest byte for byte, or a retired agent's, and keeps files you
-edited.
+edited. When `~/.gemini/agents` is a link, or leads to this checkout's `agents`
+folder through a link, setup leaves every manifest copy there in place.
 
 Setup no longer configures Gemini CLI, and `--only` and `--skip` reject the name.
 Earlier runs linked skills into `~/.gemini/skills/` and commands into

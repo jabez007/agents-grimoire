@@ -580,10 +580,14 @@ is_agent_manifest_copy() {
 # Earlier runs copied the manifests into ~/.gemini/agents for Gemini CLI.
 # Antigravity reads that directory too and refuses to start an agent whose
 # tools it does not know, so remove the copies setup can prove are its own.
+# Setup never made a link there, so a linked folder is the user's. A folder
+# that is this checkout's agents/, reached through a link above it, holds the
+# sources, and every manifest would match itself.
 prune_agent_copies() {
   local dir="$1" copy
 
-  [ -d "$dir" ] || return 0
+  [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
+  [ "$(physical_dir "$dir")" != "$(physical_dir "$PROJECT_ROOT/agents")" ] || return 0
   for copy in "$dir"/*.md; do
     [ -f "$copy" ] && [ ! -L "$copy" ] || continue
     if is_agent_manifest_copy "$copy" "$(basename "$copy")"; then

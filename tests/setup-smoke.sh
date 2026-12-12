@@ -195,23 +195,33 @@ rm -f "$GEMINI_AGENTS/vue-artisan.md"
 
 # When ~/.gemini/agents is this checkout's agents folder, through a link to the
 # folder or to a folder above it, each manifest matches itself. Setup must not
-# prune the sources. A copy of the project stands in for the checkout, so a
-# failure deletes nothing in it.
-for linked in agents parent; do
+# prune the sources. Another checkout's agents folder, reached through a linked
+# ~/.gemini, holds sources too. Copies of the project stand in for the
+# checkouts, so a failure deletes nothing in this one.
+for linked in agents parent other; do
   linked_root="$TEST_ROOT/linked-$linked"
-  mkdir -p "$linked_root/project" "$linked_root/home/.gemini"
-  git -C "$PROJECT_ROOT" ls-files -z | (cd "$PROJECT_ROOT" && tar --null -T - -cf -) |
-    tar -xf - -C "$linked_root/project"
-  if [ "$linked" = agents ]; then
+  sources="$linked_root/project"
+  mkdir -p "$linked_root/project" "$linked_root/other" "$linked_root/home/.gemini"
+  for checkout in project other; do
+    git -C "$PROJECT_ROOT" ls-files -z | (cd "$PROJECT_ROOT" && tar --null -T - -cf -) |
+      tar -xf - -C "$linked_root/$checkout"
+  done
+  rmdir "$linked_root/home/.gemini"
+  case "$linked" in
+  agents)
+    mkdir "$linked_root/home/.gemini"
     ln -s "$linked_root/project/agents" "$linked_root/home/.gemini/agents"
-  else
-    rmdir "$linked_root/home/.gemini"
-    ln -s "$linked_root/project" "$linked_root/home/.gemini"
-  fi
+    ;;
+  parent) ln -s "$linked_root/project" "$linked_root/home/.gemini" ;;
+  other)
+    sources="$linked_root/other"
+    ln -s "$sources" "$linked_root/home/.gemini"
+    ;;
+  esac
   HOME="$linked_root/home" PATH="$FAKE_BIN:/usr/bin:/bin" \
     "$linked_root/project/setup.sh" --only=antigravity none >"$linked_root/setup.out" 2>&1
   for manifest in "$PROJECT_ROOT"/agents/*.md; do
-    cmp -s "$manifest" "$linked_root/project/agents/$(basename "$manifest")" || {
+    cmp -s "$manifest" "$sources/agents/$(basename "$manifest")" || {
       echo "setup smoke test failed: linked $linked pruned $(basename "$manifest")" >&2
       exit 1
     }

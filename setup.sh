@@ -593,11 +593,18 @@ RETIRED_AGENTS=(
   "portability-architect|Expert in cloud-agnostic infrastructure using Docker, Kubernetes, and Terraform. Specializes in avoiding vendor lock-in and ensuring system portability."
 )
 
-# Setup never links an agents folder, so a linked one is the user's, perhaps
-# another checkout's agents/. A folder that is this checkout's agents/, reached
-# through a link above it, holds the sources. Cleanup deletes only elsewhere.
+# Setup never creates a link, so a folder reached through one below the home
+# folder is the user's, perhaps another checkout. A folder in this checkout
+# holds the sources. Cleanup deletes only in the folders left. A link at or
+# above the home folder moves the whole home, so it does not count.
 agent_dir_is_setup_owned() {
-  [ ! -L "$1" ] && [ "$(physical_dir "$1")" != "$(physical_dir "$PROJECT_ROOT/agents")" ]
+  local physical
+
+  ! path_has_link_below "$(lexical_path "$1")" "$(lexical_path "$HOME")" || return 1
+  physical="$(physical_dir "$1")"
+  case "$physical/" in
+  "$(physical_dir "$PROJECT_ROOT")"/*) return 1 ;;
+  esac
 }
 
 # Remove retired agents that setup generated into one CLI's agent directory.

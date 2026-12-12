@@ -430,8 +430,9 @@ setup also replaces a same-named file without it. Once the source is gone,
 setup removes a file that still has the marker and keeps files without it, so delete
 the marker line from a retired agent or command you want to keep. Agent files from
 before the marker existed are removed when their name and description match an agent
-this repository retired. Setup never creates links, so a folder reached through one
-below your home folder is yours, perhaps another checkout's. There setup lists each
+this repository retired. Setup's own links point into this checkout, so a folder
+reached through a link below your home folder is yours, perhaps another checkout's.
+That holds when a later `..` in the path leaves the link. There setup lists each
 retired file, marked or not, as kept and leaves it for you to delete.
 
 Earlier versions copied the agent manifests into `~/.gemini/agents` for Gemini CLI.

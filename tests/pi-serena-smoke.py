@@ -107,6 +107,41 @@ class SetupTests(unittest.TestCase):
             self.assertTrue((prompts / "mine.md").exists())
             self.assertTrue((prompts / "commit.md").exists())
 
+    def test_retired_prompts_in_a_folder_reached_through_a_link_are_kept(self):
+        # Cleanup follows the path the way the file tools do: a relative path
+        # starts at the working folder, and a link counts even when a later ..
+        # leaves it. A .. through an ordinary folder still prunes.
+        work = self.home / "work"
+        work.mkdir()
+        (work / "linked-profile").symlink_to(self.root / "external")
+        (self.root / "outside/child").mkdir(parents=True)
+        (self.home / "link").symlink_to(self.root / "outside/child")
+        (self.home / "real").mkdir()
+        cases = (
+            ("linked-profile", self.root / "external", "kept"),
+            (f"{self.home}/link/../profile", self.root / "outside/profile", "kept"),
+            (f"{self.home}/real/../profile", self.home / "profile", "pruned"),
+        )
+        # A link at the home folder moves the whole home, so it does not count.
+        linked_home = self.root / "linked-home"
+        linked_home.symlink_to(self.home)
+        cases += ((f"{linked_home}/real/../profile", self.home / "profile", "pruned"),)
+        for spelling, folder, outcome in cases:
+            if spelling.startswith(str(linked_home)):
+                self.env["HOME"] = str(linked_home)
+            retired = folder / "prompts/retired.md"
+            retired.parent.mkdir(parents=True, exist_ok=True)
+            retired.write_text(
+                "---\ndescription: \"Old\"\n"
+                "# agents-grimoire: generated from commands/retired.toml\n"
+                "---\nOld prompt\n"
+            )
+            self.env["PI_CODING_AGENT_DIR"] = spelling
+            result = self.setup("--only=pi", "none", cwd=work)
+            self.assertTrue((folder / "prompts/commit.md").is_file(), spelling)
+            self.assertEqual(retired.exists(), outcome == "kept", spelling)
+            self.assertIn(f"    {outcome} (retired command", result.stdout, spelling)
+
     def test_poly_keeps_a_personal_prompt_and_pi_upgrades_an_unmarked_one(self):
         # Earlier setups wrote Pi's prompts without the marker, so Pi still
         # replaces an unmarked one. Setup never wrote into a Poly profile.

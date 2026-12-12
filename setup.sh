@@ -602,14 +602,50 @@ RETIRED_AGENTS=(
   "portability-architect|Expert in cloud-agnostic infrastructure using Docker, Kubernetes, and Terraform. Specializes in avoiding vendor lock-in and ensuring system portability."
 )
 
+# Succeed when reaching $1 follows a link other than one at or above the home
+# folder, which moves the whole home. Walk the path as the file tools do: a
+# relative path starts at the physical working folder, and .. leaves the folder
+# reached so far, so a link still counts when a later .. leaves it.
+path_follows_link_below_home() {
+  local rest="$1/" part current="" link home physical_home
+
+  home="$(lexical_path "$HOME")"
+  physical_home="$(physical_dir "$HOME")"
+  case "$1" in /*) ;; *) current="$(pwd -P)" ;; esac
+  current="${current%/}"
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    rest="${rest#*/}"
+    case "$part" in
+    '' | .) continue ;;
+    ..)
+      current="${current%/*}"
+      continue
+      ;;
+    esac
+    link="$current/$part"
+    current="$link"
+    [ -L "$link" ] || continue
+    is_at_or_above "$link" "$home" || is_at_or_above "$link" "$physical_home" || return 0
+    current="$(physical_dir "$link")" || return 0
+    current="${current%/}"
+  done
+  return 1
+}
+
+# Succeed when folder $1 is $2 or a folder above it. Both are absolute.
+is_at_or_above() {
+  case "$2/" in "$1"/*) return 0 ;; esac
+  return 1
+}
+
 # A folder reached through a link below the home folder is the user's, perhaps
 # another checkout. Setup's own links all point into this checkout, and a folder
-# in this checkout holds the sources. Cleanup deletes only in the folders left. A link at or
-# above the home folder moves the whole home, so it does not count.
+# in this checkout holds the sources. Cleanup deletes only in the folders left.
 folder_is_setup_owned() {
   local physical
 
-  ! path_has_link_below "$(lexical_path "$1")" "$(lexical_path "$HOME")" || return 1
+  ! path_follows_link_below_home "$1" || return 1
   physical="$(physical_dir "$1")"
   case "$physical/" in
   "$(physical_dir "$PROJECT_ROOT")"/*) return 1 ;;

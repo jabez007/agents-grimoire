@@ -134,22 +134,27 @@ poly_profile_has_link() {
   return 1
 }
 
+# Setup never creates a link, so one check before any write holds for the run.
+POLY_PROFILE_LINKED=false
+if poly_profile_has_link; then
+  POLY_PROFILE_LINKED=true
+fi
+
+# Succeed when this run may write Poly's files into its profile. Poly would
+# refuse a linked profile, so setup leaves it alone.
+poly_profile_writable() {
+  client_present poly && [ "$POLY_PROFILE_LINKED" = false ]
+}
+
 # The profile holds Poly's credentials, and Poly creates it private to the
 # user. Setup does the same when it gets there first. An earlier setup could
 # leave it open, so setup also closes a profile that grants group or other
 # access. The folder above it holds no credentials and keeps the user's mode.
-# A linked profile is a folder Poly will not use, so its mode stays.
-POLY_LINK_WARNED=false
+# Pi accepts links, so Pi's folder can still be a linked Poly profile. Poly will
+# not use that folder, and setup does not change its mode.
 make_poly_profile() {
   (umask 077 && mkdir -p "$POLY_PROFILE")
-  if poly_profile_has_link; then
-    if [ "$POLY_LINK_WARNED" = false ]; then
-      echo "Warning: the Poly profile path contains a link, which Poly refuses: $POLY_PROFILE" >&2
-      echo "  Setup left its permissions alone. Point PI_POLY_PROFILE at the real folder." >&2
-      POLY_LINK_WARNED=true
-    fi
-    return 0
-  fi
+  [ "$POLY_PROFILE_LINKED" = false ] || return 0
   # Characters 5-10 of ls -l are the group and other permissions. find -perm
   # and stat take different arguments on macOS. One path, so no name parsing.
   # shellcheck disable=SC2012
@@ -214,7 +219,7 @@ soul_row_enabled() {
   cli_enabled "$cli" || return 1
   # Other rows are written whether or not their CLI is installed. A Poly row
   # would create ~/.poly on every machine, so it waits until Poly is present.
-  [ "$cli" != poly ] || client_present poly
+  [ "$cli" != poly ] || poly_profile_writable
 }
 
 is_project_soul_link() {
@@ -1438,6 +1443,10 @@ if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
 elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
   echo "Skipping: ${SKIP_CLIS[*]}"
 fi
+if cli_enabled poly && client_present poly && [ "$POLY_PROFILE_LINKED" = true ]; then
+  echo "Warning: skipping the Poly profile; its path contains a link, which Poly refuses: $POLY_PROFILE" >&2
+  echo "  Point PI_POLY_PROFILE at the real folder and rerun setup." >&2
+fi
 
 # --- 1. Check Prerequisites ---
 # Every check runs before the personality prompt and before any install or
@@ -2504,7 +2513,7 @@ if cli_enabled pi && client_present pi; then
   fi
   configure_pi_agent_home Pi "$PI_AGENT_HOME" "$pi_adopts_unmarked"
 fi
-if cli_enabled poly && client_present poly; then
+if cli_enabled poly && poly_profile_writable; then
   configure_pi_agent_home Poly "$POLY_PROFILE" false
 fi
 
@@ -2515,6 +2524,7 @@ configure_optional_mcp() {
   # Poly's Pi reads mcp.json from the Poly profile, so the Pi installers write
   # there. Poly loads no native resources until the user trusts them.
   if [ "$selected_cli" = poly ]; then
+    poly_profile_writable || return 0
     make_poly_profile
     echo "  Poly profile $POLY_PROFILE:"
     PI_CODING_AGENT_DIR="$POLY_PROFILE" configure_optional_mcp pi

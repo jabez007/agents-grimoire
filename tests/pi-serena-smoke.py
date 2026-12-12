@@ -281,9 +281,10 @@ class SetupTests(unittest.TestCase):
         again = self.setup("--only=poly", "none")
         self.assertNotIn("made the Poly profile private", again.stdout)
 
-    def test_a_linked_poly_profile_keeps_the_target_mode(self):
+    def test_a_linked_poly_profile_is_left_untouched(self):
         # Poly refuses a profile with a link anywhere in its path, so the
-        # target is some other folder, and setup must not change its mode.
+        # target is some other folder. Setup writes nothing there and keeps
+        # its mode.
         self.stub("poly")
         shared = self.root / "shared"
         (shared / "agent").mkdir(parents=True)
@@ -299,12 +300,28 @@ class SetupTests(unittest.TestCase):
                 self.env["PI_POLY_PROFILE"] = str(self.root / "linked" / "agent")
             shared.chmod(0o755)
             (shared / "agent").chmod(0o755)
-            result = self.setup("--only=poly", "none")
+            result = self.setup("--only=poly", "--with-serena", "faolan")
+            self.assertEqual(list((shared / "agent").iterdir()), [], case)
             self.assertEqual((shared / "agent").stat().st_mode & 0o777, 0o755, case)
-            self.assertNotIn("made the Poly profile private", result.stdout, case)
+            self.assertNotIn("Configuring Poly...", result.stdout, case)
             warnings = result.stderr.count("contains a link, which Poly refuses")
             self.assertEqual(warnings, 1, case)
             link.unlink()
+
+    def test_pi_still_writes_its_folder_when_it_is_a_linked_poly_profile(self):
+        # Pi accepts links, so its rows still run. Poly's do not.
+        self.stub("poly")
+        shared = self.root / "shared"
+        shared.mkdir()
+        shared.chmod(0o755)
+        self.poly.parent.mkdir()
+        self.poly.symlink_to(shared)
+        self.env["PI_CODING_AGENT_DIR"] = str(self.poly)
+        result = self.setup("--only=pi,poly", "none")
+        self.assertTrue((shared / "prompts/commit.md").is_file())
+        self.assertIn("Configuring Pi...", result.stdout)
+        self.assertNotIn("Configuring Poly...", result.stdout)
+        self.assertEqual(shared.stat().st_mode & 0o777, 0o755)
 
     def test_a_linked_home_still_gets_a_private_poly_profile(self):
         # Poly resolves the home folder before it checks the default profile.

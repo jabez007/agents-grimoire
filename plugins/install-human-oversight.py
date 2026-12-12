@@ -68,6 +68,9 @@ NATIVE_CLIENTS = ("claude", "codex")
 # These clients all read ~/.agents/skills, so one link there serves them all.
 SHARED_SKILL_CLIENTS = ("codex", "antigravity", "opencode", "pi", "poly")
 SKILL_CLIENTS = ("claude", *SHARED_SKILL_CLIENTS)
+# agy lists ~/.agents/skills starting with this release, as setup.sh's
+# AGY_SHARED_SKILLS_VERSION records.
+AGY_SHARED_SKILLS_VERSION = (1, 5, 16)
 RECEIPT = ".agents-grimoire.json"
 BUNDLE_FORMAT = 1
 
@@ -355,13 +358,36 @@ def selected_tools(parser, raw):
     return tools
 
 
-def plan_registrations(names, clients):
+def agy_reads_shared_skills():
+    """Return False for an agy too old to read ~/.agents/skills.
+
+    Like setup.sh, count an agy whose version cannot be read as current.
+    """
+    try:
+        output = run("agy", "--version")
+    except (OSError, subprocess.SubprocessError):
+        return True
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", output)
+    return not match or tuple(map(int, match.groups())) >= AGY_SHARED_SKILLS_VERSION
+
+
+def plan_registrations(names, clients, install):
+    # Removal still deletes the shared links an older agy cannot read.
+    old_agy = install and "antigravity" in clients and not agy_reads_shared_skills()
     registrations = {}
     for name in names:
         supported = NATIVE_CLIENTS if name == "floorplan" else SKILL_CLIENTS
+        if old_agy:
+            supported = tuple(client for client in supported if client != "antigravity")
         registrations[name] = [client for client in clients if client in supported]
         for client in clients:
-            if client not in supported:
+            if client == "antigravity" and old_agy and name != "floorplan":
+                version = ".".join(map(str, AGY_SHARED_SKILLS_VERSION))
+                print(
+                    f"  antigravity: {name} needs agy {version} or newer"
+                    " and was skipped."
+                )
+            elif client not in supported:
                 print(
                     f"  {client}: {name} registration is unsupported and was skipped."
                 )
@@ -407,7 +433,7 @@ def main():
             "fetch does not accept --client. Use install to register a harness."
         )
     names = selected_tools(parser, args.tools)
-    registrations = plan_registrations(names, args.client)
+    registrations = plan_registrations(names, args.client, args.action == "install")
     if args.action == "install" and not any(registrations.values()):
         parser.error(
             "no selected, installed harness supports these tools. Use fetch for standalone use."

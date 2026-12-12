@@ -246,6 +246,20 @@ class Setup(unittest.TestCase):
         self.setup("remove", "hunk", "--only=agy")
         self.assertFalse(link.is_symlink())
 
+    def test_antigravity_before_the_shared_folder_is_skipped(self):
+        (self.bin / "agy").write_text("#!/bin/sh\necho 1.2.14\n")
+        output = self.setup("install", "hunk", "--only=agy", expected=2)
+        self.assertIn(
+            "antigravity: hunk needs agy 1.5.16 or newer and was skipped.", output
+        )
+        self.assertFalse((self.home / ".agents").exists())
+        self.assertFalse(self.cache.exists())
+        output = self.setup("install", "hunk", "--only=agy,codex")
+        self.assertIn("antigravity: hunk needs agy 1.5.16 or newer", output)
+        self.assertTrue((self.home / ".agents/skills/hunk-review").is_symlink())
+        self.setup("remove", "hunk", "--only=agy")
+        self.assertFalse((self.home / ".agents/skills/hunk-review").is_symlink())
+
     def test_poly_profile_without_a_command_reads_the_shared_folder(self):
         (self.home / ".poly/agent").mkdir(parents=True)
         output = self.setup("install", "hunk", "--only=poly")

@@ -49,7 +49,7 @@ links at the destination and reports conflicts.
 | Pi | Standalone or switch harness | `~/.agents/skills/` | Reads it whatever `PI_CODING_AGENT_DIR` is |
 | Pi Poly Agent | Standalone or switch harness | `~/.agents/skills/` | Its Pi reads the shared links |
 | OpenCode | Standalone or switch harness | `~/.agents/skills/` | Also reads `~/.claude/skills/` and keeps the `~/.agents/skills/` copy of a duplicate |
-| Antigravity | Standalone or switch harness | `~/.agents/skills/` | Reads the shared links |
+| Antigravity | Standalone or switch harness | `~/.agents/skills/` | Reads the shared links from `agy` 1.5.16. Install skips an earlier `agy`; update it, then install again |
 
 Earlier versions linked OpenCode's and Pi's skills into `~/.config/opencode/skills/`
 and Pi's `skills/` folder. Installing or removing for OpenCode or Pi deletes an old

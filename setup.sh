@@ -338,15 +338,17 @@ refresh_copy_wrapper() {
   local marker="$3"
   local existing_soul
 
-  if is_project_copy_wrapper "$wrapper_path" "$marker"; then
-    existing_soul="$(copy_wrapper_soul "$wrapper_path")"
+  if is_project_copy_wrapper "$wrapper_path" "$marker" || is_project_soul_link "$wrapper_path"; then
+    if [ -L "$wrapper_path" ]; then
+      existing_soul="$(readlink "$wrapper_path")"
+    else
+      existing_soul="$(copy_wrapper_soul "$wrapper_path")"
+    fi
     if [ -n "$existing_soul" ] && [ ! -f "$existing_soul" ]; then
       echo "  Warning: the recorded $label soul no longer exists: $existing_soul" >&2
       existing_soul=""
     fi
     write_copy_wrapper "$wrapper_path" "$marker" "$existing_soul"
-  elif is_project_soul_link "$wrapper_path"; then
-    write_copy_wrapper "$wrapper_path" "$marker" "$(readlink "$wrapper_path")"
   elif is_adoptable_instructions_path "$wrapper_path"; then
     write_copy_wrapper "$wrapper_path" "$marker"
   else
@@ -370,9 +372,11 @@ has_legacy_gemini_wrapper() {
 }
 
 # Runs after the soul step, so an activation has written Antigravity's wrapper
-# by then. The legacy file goes once that wrapper is setup's, or on
-# disconnect. While the user's own AGENTS.md blocks the wrapper, GEMINI.md
-# stays, so the soul keeps loading and a later run can still carry it over.
+# by then. The legacy file goes once that wrapper is setup's and loads, or on
+# disconnect, from the menu or the command line. While the user's own
+# AGENTS.md blocks the wrapper, GEMINI.md stays, so the soul keeps loading and
+# a later run can still carry it over. A soul link whose soul is gone is
+# setup's and loads nothing, so setup replaces it.
 migrate_gemini_wrapper() {
   local legacy_path="$LEGACY_GEMINI_WRAPPER"
   local wrapper_path="$HOME/.gemini/config/AGENTS.md"
@@ -386,19 +390,23 @@ migrate_gemini_wrapper() {
     return 0
   fi
 
-  if [ "$SOUL_REQUESTED_DISCONNECT" = true ]; then
+  if [ "$SOUL_ACTION" = disconnect ] || [ "$SOUL_REQUESTED_DISCONNECT" = true ]; then
     rm -v "$legacy_path"
     return 0
   fi
-  if [ "$SOUL_ACTION" = none ] && is_adoptable_instructions_path "$wrapper_path"; then
+  if [ "$SOUL_ACTION" = none ] && {
+    is_adoptable_instructions_path "$wrapper_path" ||
+      { is_project_soul_link "$wrapper_path" && [ ! -e "$wrapper_path" ]; }
+  }; then
     [ -z "$legacy_soul" ] || [ -f "$legacy_soul" ] || legacy_soul=""
+    rm -f "$wrapper_path"
     write_copy_wrapper "$wrapper_path" "$ANTIGRAVITY_WRAPPER_MARKER" "$legacy_soul"
   fi
   if is_project_copy_wrapper "$wrapper_path" "$ANTIGRAVITY_WRAPPER_MARKER" ||
-    is_project_soul_link "$wrapper_path"; then
+    { is_project_soul_link "$wrapper_path" && [ -e "$wrapper_path" ]; }; then
     rm -v "$legacy_path"
   else
-    echo "Warning: keeping $legacy_path; $wrapper_path holds your own instructions." >&2
+    echo "Warning: keeping $legacy_path; $wrapper_path is not a working copy from setup." >&2
     echo "  Move that file aside and rerun setup to move the soul to Antigravity's file." >&2
   fi
 }

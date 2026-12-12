@@ -401,6 +401,34 @@ if grep -Fq 'No project soul links are currently connected.' "$TEST_ROOT/legacy-
   echo "setup smoke test failed: disconnect did not see the legacy GEMINI.md" >&2
   exit 1
 fi
+# The menu's disconnect choice removes it too. 'script' gives setup a terminal.
+plant_legacy_gemini
+souls_count=$(find "$PROJECT_ROOT/souls" -maxdepth 1 -name '*.md' | wc -l)
+printf '%s\n' "$((souls_count + 2))" | HOME="$LEGACY_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  script -qec "$(printf '%q ' "$PROJECT_ROOT/setup.sh" --only=agy)" /dev/null \
+  >"$TEST_ROOT/legacy-gemini-menu.out" 2>&1
+grep -Fq 'Disconnect project soul links' "$TEST_ROOT/legacy-gemini-menu.out"
+test ! -e "$LEGACY_HOME/.gemini/GEMINI.md" || {
+  echo "setup smoke test failed: the menu's disconnect left a legacy GEMINI.md" >&2
+  exit 1
+}
+# A soul link whose soul is gone loads nothing, so it does not replace the
+# legacy file. Setup writes a working copy with the legacy soul first.
+plant_legacy_gemini
+ln -sfn "$PROJECT_ROOT/souls/retired-soul.md" "$LEGACY_HOME/.gemini/config/AGENTS.md"
+run_legacy_setup none
+test ! -L "$LEGACY_HOME/.gemini/config/AGENTS.md"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/kernel.md -->" "$LEGACY_HOME/.gemini/config/AGENTS.md" || {
+  echo "setup smoke test failed: the legacy soul did not reach Antigravity's AGENTS.md" >&2
+  exit 1
+}
+test ! -e "$LEGACY_HOME/.gemini/GEMINI.md"
+# Without a legacy file, the same link becomes a copy without a soul.
+ln -sfn "$PROJECT_ROOT/souls/retired-soul.md" "$LEGACY_HOME/.gemini/config/AGENTS.md"
+run_legacy_setup none
+test ! -L "$LEGACY_HOME/.gemini/config/AGENTS.md"
+grep -Fqx '<!-- agents-grimoire: managed Antigravity instructions -->' "$LEGACY_HOME/.gemini/config/AGENTS.md"
+grep -Fq 'soul no longer exists' "$TEST_ROOT/legacy-gemini.out"
 
 # Without python3, an agy run stops before it writes anything.
 NO_PY_HOME="$TEST_ROOT/home-no-python"

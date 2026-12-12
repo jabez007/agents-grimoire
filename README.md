@@ -413,7 +413,8 @@ While the source exists, every run overwrites the file. Setup writes a new file 
 renames it into place, so it never writes through a symlink. A symlink at one of
 these paths is yours, and setup leaves it and the file it points to. In a Poly
 profile, as for Antigravity agents and command skills, setup replaces only a file
-that has its marker. Earlier versions wrote the other files without one, so there
+that has its marker. That includes Pi's folder when it is the Poly profile, as
+Poly's launcher sets it. Earlier versions wrote the other files without one, so there
 setup also replaces a same-named file without it. Once the source is gone,
 setup removes a file that still has the marker and keeps files without it, so delete
 the marker line from a retired agent or command you want to keep. Agent files from

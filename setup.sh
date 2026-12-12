@@ -578,6 +578,13 @@ prune_agent_copies() {
 physical_dir() {
   (cd "$1" 2>/dev/null && pwd -P)
 }
+# A folder that does not exist yet compares by its path.
+same_folder() {
+  local first second
+  first="$(physical_dir "$1")" || first="$1"
+  second="$(physical_dir "$2")" || second="$2"
+  [ "${first%/}" = "${second%/}" ]
+}
 
 # ln treats an existing real directory as a container, creating a nested link
 # instead of installing the skill. Preserve all non-symlink destinations and
@@ -2409,7 +2416,14 @@ configure_pi_agent_home() {
 }
 
 if cli_enabled pi && client_present pi; then
-  configure_pi_agent_home Pi "$PI_AGENT_HOME" true
+  # Poly's launcher sets PI_CODING_AGENT_DIR to its profile. Pi's folder is
+  # then the Poly profile, which gets Poly's rule whether or not this run
+  # selects Poly.
+  pi_adopts_unmarked=true
+  if same_folder "$PI_AGENT_HOME" "$POLY_PROFILE"; then
+    pi_adopts_unmarked=false
+  fi
+  configure_pi_agent_home Pi "$PI_AGENT_HOME" "$pi_adopts_unmarked"
 fi
 if cli_enabled poly && client_present poly; then
   make_poly_profile

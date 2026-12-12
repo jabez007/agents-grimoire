@@ -112,6 +112,20 @@ class SetupTests(unittest.TestCase):
         self.assertIn("# agents-grimoire: generated from commands/commit.toml",
                       (self.pi / "prompts/commit.md").read_text())
 
+    def test_pi_in_the_poly_profile_keeps_a_personal_prompt(self):
+        # Poly's launcher points both variables at its profile.
+        profile = self.root / "poly profile"
+        self.env["PI_CODING_AGENT_DIR"] = str(profile)
+        self.env["PI_POLY_PROFILE"] = str(profile) + "/"
+        self.stub("poly")
+        self.stub("pi", 'echo "pi --help"')
+        mine = "---\ndescription: \"Mine\"\n---\nMy commit\n"
+        (profile / "prompts").mkdir(parents=True)
+        for only in ("--only=pi,poly", "--only=pi"):
+            (profile / "prompts/commit.md").write_text(mine)
+            self.setup(only, "none")
+            self.assertEqual((profile / "prompts/commit.md").read_text(), mine, only)
+
     def test_pi_soul_refresh_disconnect_and_personal_file_preservation(self):
         wrapper = self.pi / "AGENTS.md"
         self.setup("--only=pi", "faolan")

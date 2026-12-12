@@ -86,15 +86,19 @@ def captured(requests):
 
 
 @contextmanager
-def fixture():
+def fixture(client):
     with tempfile.TemporaryDirectory(prefix="grimoire-native-invocation-") as temporary:
         root = Path(temporary)
         home, project = root / "home", root / "project"
         project.mkdir()
         subprocess.run(["git", "init", "-q", str(project)], check=True)
-        # Setup links skills only into these two folders; OpenCode must find them in
-        # the shared one.
-        for relative in [".agents/skills", ".claude/skills"]:
+        # Setup links skills into the shared folder, and into Claude Code's own
+        # folder for Claude only. OpenCode also reads ~/.claude/skills, so its
+        # check gets the shared folder alone.
+        folders = [".agents/skills"]
+        if client == "claude":
+            folders.append(".claude/skills")
+        for relative in folders:
             directory = home / relative
             directory.mkdir(parents=True)
             for skill in (ROOT / "skills").iterdir():
@@ -287,7 +291,7 @@ def main():
         if not shutil.which(client):
             parser.error(f"Required CLI is not installed: {client}")
     for client in clients:
-        with fixture() as (home, project, env), provider() as (url, requests):
+        with fixture(client) as (home, project, env), provider() as (url, requests):
             version = subprocess.run([client, "--version"], env=env, cwd=project,
                                      capture_output=True, text=True, check=True).stdout.strip()
             # OpenCode 1.x has neither the session API nor native manual skills.

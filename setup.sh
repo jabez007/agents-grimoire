@@ -658,12 +658,21 @@ prune_agent_copies() {
 physical_dir() {
   (cd "$1" 2>/dev/null && pwd -P)
 }
-# A folder that does not exist yet compares by its path.
+# Print the physical path a folder has, or will have once mkdir -p creates it:
+# its nearest existing ancestor's physical path, then the rest of its name with
+# . and .. resolved. No part of that rest exists, so none of it is a link.
+folder_identity() {
+  local path="$1" rest=""
+
+  case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+  until physical_dir "${path:-/}" >/dev/null; do
+    rest="/${path##*/}$rest"
+    path="${path%/*}"
+  done
+  lexical_path "$(physical_dir "${path:-/}")$rest"
+}
 same_folder() {
-  local first second
-  first="$(physical_dir "$1")" || first="$1"
-  second="$(physical_dir "$2")" || second="$2"
-  [ "${first%/}" = "${second%/}" ]
+  [ "$(folder_identity "$1")" = "$(folder_identity "$2")" ]
 }
 
 # ln treats an existing real directory as a container, creating a nested link

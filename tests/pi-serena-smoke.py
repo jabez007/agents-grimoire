@@ -266,6 +266,12 @@ class SetupTests(unittest.TestCase):
             self.setup(*args)
             self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700, args)
             self.assertEqual(self.poly.parent.stat().st_mode & 0o777, 0o700, args)
+        # Other spellings of the profile name the same folder before it exists.
+        for spelling in (".poly/./agent", ".poly/agent/", "new/../.poly/agent"):
+            shutil.rmtree(self.poly.parent, ignore_errors=True)
+            self.env["PI_CODING_AGENT_DIR"] = f"{self.home}/{spelling}"
+            self.setup("--only=pi", "none")
+            self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700, spelling)
 
     def test_an_open_poly_profile_is_made_private(self):
         # An earlier setup could leave the profile open. Only the profile holds

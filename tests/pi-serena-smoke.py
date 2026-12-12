@@ -325,6 +325,22 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(warnings, 1, case)
             link.unlink()
 
+    def test_a_poly_profile_that_setup_links_is_left_untouched(self):
+        # Setup links the shared skills before it configures Poly, so a
+        # profile in ~/.agents/skills becomes a link partway through the run.
+        self.stub("poly")
+        self.env["PI_POLY_PROFILE"] = str(self.home / ".agents/skills/tdd")
+        skill = PROJECT_ROOT / "skills/tdd"
+        mode = skill.stat().st_mode & 0o777
+        files = sorted(skill.iterdir())
+        result = self.setup("--only=poly", "none")
+        self.assertTrue((self.home / ".agents/skills/tdd").is_symlink())
+        self.assertEqual(sorted(skill.iterdir()), files)
+        self.assertEqual(skill.stat().st_mode & 0o777, mode)
+        self.assertNotIn("Configuring Poly...", result.stdout)
+        warnings = result.stderr.count("contains a link, which Poly refuses")
+        self.assertEqual(warnings, 1)
+
     def test_pi_still_writes_its_folder_when_it_is_a_linked_poly_profile(self):
         # Pi accepts links, so its rows still run. Poly's do not.
         self.stub("poly")

@@ -142,16 +142,25 @@ poly_profile_has_link() {
   path_has_link_below "$POLY_PROFILE" "$stop"
 }
 
-# Setup never creates a link, so one check before any write holds for the run.
-POLY_PROFILE_LINKED=false
-if poly_profile_has_link; then
-  POLY_PROFILE_LINKED=true
-fi
+# Warn once per run that setup is leaving a linked Poly profile alone.
+POLY_LINK_WARNED=false
+warn_poly_profile_linked() {
+  [ "$POLY_LINK_WARNED" = false ] || return 0
+  POLY_LINK_WARNED=true
+  echo "Warning: skipping the Poly profile; its path contains a link, which Poly refuses: $POLY_PROFILE" >&2
+  echo "  Point PI_POLY_PROFILE at the real folder and rerun setup." >&2
+}
 
 # Succeed when this run may write Poly's files into its profile. Poly would
-# refuse a linked profile, so setup leaves it alone.
+# refuse a linked profile, so setup leaves it alone. Setup links skills into
+# ~/.agents/skills, so a profile there can become a link partway through the
+# run. Callers check right before they write, never once for the whole run.
 poly_profile_writable() {
-  client_present poly && [ "$POLY_PROFILE_LINKED" = false ]
+  client_present poly || return 1
+  if poly_profile_has_link; then
+    warn_poly_profile_linked
+    return 1
+  fi
 }
 
 # The profile holds Poly's credentials, and Poly creates it private to the
@@ -162,7 +171,7 @@ poly_profile_writable() {
 # not use that folder, and setup does not change its mode.
 make_poly_profile() {
   (umask 077 && mkdir -p "$POLY_PROFILE")
-  [ "$POLY_PROFILE_LINKED" = false ] || return 0
+  ! poly_profile_has_link || return 0
   # Characters 5-10 of ls -l are the group and other permissions. find -perm
   # and stat take different arguments on macOS. One path, so no name parsing.
   # shellcheck disable=SC2012
@@ -593,9 +602,9 @@ RETIRED_AGENTS=(
   "portability-architect|Expert in cloud-agnostic infrastructure using Docker, Kubernetes, and Terraform. Specializes in avoiding vendor lock-in and ensuring system portability."
 )
 
-# Setup never creates a link, so a folder reached through one below the home
-# folder is the user's, perhaps another checkout. A folder in this checkout
-# holds the sources. Cleanup deletes only in the folders left. A link at or
+# A folder reached through a link below the home folder is the user's, perhaps
+# another checkout. Setup's own links all point into this checkout, and a folder
+# in this checkout holds the sources. Cleanup deletes only in the folders left. A link at or
 # above the home folder moves the whole home, so it does not count.
 folder_is_setup_owned() {
   local physical
@@ -1474,9 +1483,9 @@ if [ "${#ONLY_CLIS[@]}" -gt 0 ]; then
 elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
   echo "Skipping: ${SKIP_CLIS[*]}"
 fi
-if cli_enabled poly && client_present poly && [ "$POLY_PROFILE_LINKED" = true ]; then
-  echo "Warning: skipping the Poly profile; its path contains a link, which Poly refuses: $POLY_PROFILE" >&2
-  echo "  Point PI_POLY_PROFILE at the real folder and rerun setup." >&2
+# Warn before any prompt or install when the profile is already linked.
+if cli_enabled poly; then
+  poly_profile_writable || :
 fi
 
 # --- 1. Check Prerequisites ---

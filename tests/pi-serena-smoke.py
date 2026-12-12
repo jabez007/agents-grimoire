@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -252,6 +253,19 @@ class SetupTests(unittest.TestCase):
         self.assertTrue((self.home / ".agents/skills/unslop").is_symlink())
         self.assertIn("Configuring Poly...", result.stdout)
         self.assertFalse((self.home / ".pi").exists())
+
+    def test_pi_in_a_new_poly_profile_creates_it_privately(self):
+        # Poly's launcher points Pi at the profile. Pi's rows run first, so they
+        # must create the profile the way Poly would.
+        self.env["PI_CODING_AGENT_DIR"] = str(self.poly)
+        self.stub("poly")
+        previous = os.umask(0o022)
+        self.addCleanup(os.umask, previous)
+        for args in (("--only=pi,poly", "faolan"), ("--only=pi", "none")):
+            shutil.rmtree(self.poly.parent, ignore_errors=True)
+            self.setup(*args)
+            self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700, args)
+            self.assertEqual(self.poly.parent.stat().st_mode & 0o777, 0o700, args)
 
     def test_poly_soul_row_waits_for_poly(self):
         self.setup("faolan")

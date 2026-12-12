@@ -125,6 +125,16 @@ make_poly_profile() {
   (umask 077 && mkdir -p "$POLY_PROFILE")
 }
 
+# Create a CLI's folder. Pi's folder can be the Poly profile, and Pi's rows run
+# first, so whichever creates the profile makes it private.
+make_agent_home() {
+  if same_folder "$1" "$POLY_PROFILE"; then
+    make_poly_profile
+  else
+    mkdir -p "$1"
+  fi
+}
+
 # Where the primary personality is installed, one row per destination: the CLI
 # whose --only/--skip selection governs the row, the label shown in progress
 # output, and the path. Claude, Codex, Antigravity, Pi, Poly, and the shared
@@ -1973,11 +1983,7 @@ link_soul_for() {
     return 0
   fi
 
-  if [ "$cli" = poly ]; then
-    make_poly_profile
-  else
-    mkdir -p "$(dirname "$target")"
-  fi
+  make_agent_home "$(dirname "$target")"
   if [ -L "$target" ] || [ -f "$target" ]; then
     echo "  Updating existing $label personality link..."
   fi
@@ -2410,6 +2416,7 @@ configure_pi_agent_home() {
   local cmd_file cmd_basename cmd_desc escaped_cmd_desc cmd_prompt prompt_file
 
   echo "Configuring $label..."
+  make_agent_home "$agent_home"
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
     refresh_copy_wrapper "$label" "$agent_home/AGENTS.md" "$PI_WRAPPER_MARKER"
   fi
@@ -2456,7 +2463,6 @@ if cli_enabled pi && client_present pi; then
   configure_pi_agent_home Pi "$PI_AGENT_HOME" "$pi_adopts_unmarked"
 fi
 if cli_enabled poly && client_present poly; then
-  make_poly_profile
   configure_pi_agent_home Poly "$POLY_PROFILE" false
 fi
 

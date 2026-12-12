@@ -669,9 +669,10 @@ prune_agent_copies() {
 }
 
 # Print a directory's physical path, following symlinks, or nothing when it
-# does not exist. Two paths name the same directory when these match.
+# does not exist. Two paths name the same directory when these match. cd -P
+# follows a link before a later .., as mkdir and the other file tools do.
 physical_dir() {
-  (cd "$1" 2>/dev/null && pwd -P)
+  (cd -P "$1" 2>/dev/null && pwd -P)
 }
 # Print the physical path a folder has, or will have once mkdir -p creates it:
 # its nearest existing ancestor's physical path, then the rest of its name with

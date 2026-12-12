@@ -273,6 +273,17 @@ class SetupTests(unittest.TestCase):
             self.setup("--only=pi", "none")
             self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700, spelling)
 
+    def test_pi_folder_past_a_link_and_dot_dot_is_not_the_poly_profile(self):
+        # mkdir -p follows the link before it applies .., so Pi's folder is
+        # beside the link's target, not the default Poly profile.
+        other = self.home / "other"
+        (other / "child").mkdir(parents=True)
+        (self.home / "link").symlink_to(other / "child")
+        self.env["PI_CODING_AGENT_DIR"] = f"{self.home}/link/../.poly/agent"
+        self.setup("--only=pi", "none")
+        self.assertTrue((other / ".poly/agent/prompts/commit.md").is_file())
+        self.assertFalse((self.home / ".poly").exists())
+
     def test_an_open_poly_profile_is_made_private(self):
         # An earlier setup could leave the profile open. Only the profile holds
         # credentials, so its parent keeps the user's mode.

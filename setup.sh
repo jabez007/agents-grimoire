@@ -119,19 +119,27 @@ client_present() {
   esac
 }
 
-# Poly refuses a profile with a link anywhere in its path. It resolves the home
-# folder before building the default profile, so links at or above $HOME are
-# allowed there.
-poly_profile_has_link() {
-  local path="$POLY_PROFILE" stop=/
+# Succeed when $1, or a folder above it short of $2, is a link. $1 is an
+# absolute path without . or .. parts, such as lexical_path prints.
+path_has_link_below() {
+  local path="$1" stop="$2"
 
-  [ -n "${PI_POLY_PROFILE:-}" ] || stop="$(lexical_path "$HOME")"
   while [ "$path" != / ] && [ "$path" != "$stop" ]; do
     [ ! -L "$path" ] || return 0
     path="${path%/*}"
     path="${path:-/}"
   done
   return 1
+}
+
+# Poly refuses a profile with a link anywhere in its path. It resolves the home
+# folder before building the default profile, so links at or above $HOME are
+# allowed there.
+poly_profile_has_link() {
+  local stop=/
+
+  [ -n "${PI_POLY_PROFILE:-}" ] || stop="$(lexical_path "$HOME")"
+  path_has_link_below "$POLY_PROFILE" "$stop"
 }
 
 # Setup never creates a link, so one check before any write holds for the run.

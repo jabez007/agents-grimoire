@@ -300,7 +300,9 @@ folder beside `link`, wherever `link` points. Setup treats Poly as installed whe
 or the profile folder exists, which covers Poly run from a checkout. A soul
 activation writes Poly's `AGENTS.md` only then, so machines without Poly get no
 `~/.poly` folder. When setup creates the profile, only your user can read it, as
-when Poly creates it.
+when Poly creates it. That holds when Pi's folder is the profile and Pi's files
+come first. If the profile already lets other users in, setup removes their access
+and says so. It leaves the mode of the folder above the profile alone.
 
 Optional MCP servers go into the profile's `mcp.json`. Poly refuses to start with
 an `mcp.json` it hasn't been told to trust, so review the file and run

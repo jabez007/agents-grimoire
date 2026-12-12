@@ -267,6 +267,20 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700, args)
             self.assertEqual(self.poly.parent.stat().st_mode & 0o777, 0o700, args)
 
+    def test_an_open_poly_profile_is_made_private(self):
+        # An earlier setup could leave the profile open. Only the profile holds
+        # credentials, so its parent keeps the user's mode.
+        self.stub("poly")
+        self.poly.mkdir(parents=True)
+        self.poly.chmod(0o755)
+        self.poly.parent.chmod(0o755)
+        result = self.setup("--only=poly", "none")
+        self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.poly.parent.stat().st_mode & 0o777, 0o755)
+        self.assertIn(f"made the Poly profile private: {self.poly}", result.stdout)
+        again = self.setup("--only=poly", "none")
+        self.assertNotIn("made the Poly profile private", again.stdout)
+
     def test_poly_soul_row_waits_for_poly(self):
         self.setup("faolan")
         self.assertTrue((self.pi / "AGENTS.md").exists())

@@ -120,9 +120,18 @@ client_present() {
 }
 
 # The profile holds Poly's credentials, and Poly creates it private to the
-# user. Setup does the same when it gets there first.
+# user. Setup does the same when it gets there first. An earlier setup could
+# leave it open, so setup also closes a profile that grants group or other
+# access. The folder above it holds no credentials and keeps the user's mode.
 make_poly_profile() {
   (umask 077 && mkdir -p "$POLY_PROFILE")
+  # Characters 5-10 of ls -l are the group and other permissions. find -perm
+  # and stat take different arguments on macOS. One path, so no name parsing.
+  # shellcheck disable=SC2012
+  if [ "$(ls -ldL "$POLY_PROFILE" | cut -c5-10)" != ------ ]; then
+    chmod go-rwx "$POLY_PROFILE"
+    echo "  made the Poly profile private: $POLY_PROFILE"
+  fi
 }
 
 # Create a CLI's folder. Pi's folder can be the Poly profile, and Pi's rows run

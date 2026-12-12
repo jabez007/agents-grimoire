@@ -449,12 +449,13 @@ test -z "$(find "$NO_PY_HOME" -mindepth 1 -print -quit)" || {
 }
 
 # agy before 1.5.16 reads only ~/.gemini/antigravity-cli/skills, so it keeps
-# its links there and gets new ones.
+# its links there and gets new ones. A link whose skill is gone is pruned.
 OLD_AGY_HOME="$TEST_ROOT/home-old-agy"
 mkdir -p "$OLD_AGY_HOME/.gemini/antigravity-cli/skills" "$TEST_ROOT/old-agy-bin"
 printf '%s\n' '#!/bin/sh' 'echo 1.2.14' >"$TEST_ROOT/old-agy-bin/agy"
 chmod +x "$TEST_ROOT/old-agy-bin/agy"
 ln -s "$PROJECT_ROOT/skills/unslop" "$OLD_AGY_HOME/.gemini/antigravity-cli/skills/unslop"
+ln -s "$PROJECT_ROOT/skills/retired-skill" "$OLD_AGY_HOME/.gemini/antigravity-cli/skills/retired-skill"
 HOME="$OLD_AGY_HOME" PATH="$TEST_ROOT/old-agy-bin:$FAKE_BIN:/usr/bin:/bin" \
   "$PROJECT_ROOT/setup.sh" --only=agy none >"$TEST_ROOT/old-agy.out" 2>&1
 for skill in unslop tdd; do
@@ -464,6 +465,10 @@ for skill in unslop tdd; do
   }
 done
 grep -Fq 'agy before 1.5.16 does not read ~/.agents/skills.' "$TEST_ROOT/old-agy.out"
+if [ -L "$OLD_AGY_HOME/.gemini/antigravity-cli/skills/retired-skill" ]; then
+  echo "setup smoke test failed: agy 1.2.14 kept a link to a retired skill" >&2
+  exit 1
+fi
 
 # Codex and Antigravity have no custom commands, so each command reaches them
 # as a skill only the user can start, in a folder only that CLI reads. OpenCode

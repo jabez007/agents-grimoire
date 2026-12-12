@@ -126,6 +126,14 @@ class SetupTests(unittest.TestCase):
             self.setup(only, "none")
             self.assertEqual((profile / "prompts/commit.md").read_text(), mine, only)
 
+    def test_directory_at_a_prompt_path_stops_setup(self):
+        commit = self.pi / "prompts/commit.md"
+        commit.mkdir(parents=True)
+        result = self.setup("--only=pi", "none", success=False)
+        self.assertIn(f"cannot write {commit}; it is a directory", result.stderr)
+        self.assertEqual(list(commit.iterdir()), [])
+        self.assertNotIn("Setup complete", result.stdout + result.stderr)
+
     def test_pi_soul_refresh_disconnect_and_personal_file_preservation(self):
         wrapper = self.pi / "AGENTS.md"
         self.setup("--only=pi", "faolan")
@@ -260,7 +268,10 @@ class SetupTests(unittest.TestCase):
         result = self.setup("--only=poly", "--with-serena", "none")
         config = json.loads((profile / "mcp.json").read_text())
         self.assertIn("serena", config["mcpServers"])
-        self.assertIn("poly launch --trust-native-resources", result.stdout)
+        # Poly opens the default profile unless the command names this one.
+        escaped = str(profile).replace(" ", "\\ ")
+        hint = f"'PI_POLY_PROFILE={escaped} poly launch --trust-native-resources'"
+        self.assertIn(hint, result.stdout)
         self.assertTrue((profile / "AGENTS.md").is_file())
         self.assertFalse((self.root / "plain pi").exists())
         self.assertFalse((self.home / ".poly").exists())
@@ -278,12 +289,31 @@ class SetupTests(unittest.TestCase):
         self.assertTrue((profile / "AGENTS.md").is_file())
         self.assertFalse((self.home / "work poly").exists())
 
+    def test_poly_profile_resolves_dot_dot_from_the_path_text(self):
+        # Poly's path.resolve drops link/.. before following the link, so
+        # setup writes to work/profile, not to the folder beside the target.
+        work = self.root / "work"
+        (self.root / "other/child").mkdir(parents=True)
+        work.mkdir()
+        (work / "link").symlink_to(self.root / "other/child")
+        self.env["PI_POLY_PROFILE"] = "link/../profile"
+        self.stub("poly")
+        self.stub("pi", 'echo "pi --help"')
+        result = self.setup("--only=poly", "--with-serena", "none", cwd=work)
+        self.assertTrue((work / "profile/AGENTS.md").is_file())
+        config = json.loads((work / "profile/mcp.json").read_text())
+        self.assertIn("serena", config["mcpServers"])
+        self.assertFalse((self.root / "other/profile").exists())
+        hint = f"PI_POLY_PROFILE={work.resolve()}/profile poly launch"
+        self.assertIn(hint, result.stdout)
+
     def test_poly_trust_hint_without_a_poly_command(self):
         self.poly.mkdir(parents=True)
         self.stub("pi", 'echo "pi --help"')
         result = self.setup("--only=poly", "--with-serena", "none")
         self.assertIn("start Poly once with --trust-native-resources", result.stdout)
         self.assertNotIn("poly launch", result.stdout)
+        self.assertNotIn("PI_POLY_PROFILE=", result.stdout)
 
 
 class SerenaConfigTests(unittest.TestCase):

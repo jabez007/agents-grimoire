@@ -79,16 +79,34 @@ PI_AGENT_HOME="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 case "$PI_AGENT_HOME" in
   '~/'*) PI_AGENT_HOME="$HOME/${PI_AGENT_HOME#\~/}" ;;
 esac
+# Print an absolute path with . and .. resolved from its text, as Node's
+# path.resolve does. A symlink before a .. does not change the result.
+lexical_path() {
+  local rest="$1/" part result=""
+
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    rest="${rest#*/}"
+    case "$part" in
+    '' | .) ;;
+    ..) result="${result%/*}" ;;
+    *) result="$result/$part" ;;
+    esac
+  done
+  printf '%s\n' "${result:-/}"
+}
+
 # Pi Poly Agent runs its own pinned Pi with this profile as the agent folder.
 # Setup picks it the way Poly does, PI_POLY_PROFILE and then ~/.poly/agent, and
 # like Poly it does not expand a tilde in the variable.
 POLY_PROFILE="${PI_POLY_PROFILE:-$HOME/.poly/agent}"
-# The Pi helpers expand a leading tilde, so pass them an absolute path that
-# names the folder setup writes to.
+# Poly resolves the profile with path.resolve. The Pi helpers expand a leading
+# tilde, so pass them the absolute path Poly would use.
 case "$POLY_PROFILE" in
   /*) ;;
   *) POLY_PROFILE="$PWD/$POLY_PROFILE" ;;
 esac
+POLY_PROFILE="$(lexical_path "$POLY_PROFILE")"
 
 # Succeed when a CLI is installed. Poly also counts when its profile exists,
 # because Poly run from a checkout has no poly command on PATH.
@@ -739,11 +757,10 @@ command_skill_source() {
 # files from ones the user wrote.
 GENERATED_FILE_MARKER='# agents-grimoire: generated from'
 
-# Print the source path named by a generated file's marker, or nothing when
-# setup did not generate the file.
 # Write stdin to a generated file. The new text goes to a temporary file that
 # is renamed over the target, so setup never writes through a symlink. A
-# symlink at the target is the user's, and setup leaves it and its target.
+# symlink at the target is the user's, and setup leaves it and its target. A
+# directory at the target stops setup, because mv would move the file into it.
 write_generated_file() {
   local target="$1" tmp
 
@@ -752,11 +769,19 @@ write_generated_file() {
     echo "    preserved existing $target; it is a link"
     return 0
   fi
+  if [ -d "$target" ]; then
+    cat >/dev/null
+    echo "Error: cannot write $target; it is a directory." >&2
+    return 1
+  fi
   tmp="$(dirname "$target")/.$(basename "$target").$$.tmp"
   rm -f "$tmp"
   (set -C && cat >"$tmp")
   mv "$tmp" "$target"
 }
+
+# Print the source path named by a generated file's marker, or nothing when
+# setup did not generate the file.
 generated_file_source() {
   local file="$1"
 
@@ -2440,10 +2465,17 @@ configure_optional_mcp() {
     make_poly_profile
     echo "  Poly profile $POLY_PROFILE:"
     PI_CODING_AGENT_DIR="$POLY_PROFILE" configure_optional_mcp pi
+    # Without the variable, Poly opens the default profile, not this one.
+    local poly_env=""
+    if [ -n "${PI_POLY_PROFILE:-}" ]; then
+      poly_env="PI_POLY_PROFILE=$(printf '%q' "$POLY_PROFILE") "
+    fi
     if command -v poly &>/dev/null; then
-      echo "  Poly: review $POLY_PROFILE/mcp.json, then run 'poly launch --trust-native-resources' once."
-    else
+      echo "  Poly: review $POLY_PROFILE/mcp.json, then run '${poly_env}poly launch --trust-native-resources' once."
+    elif [ -n "$poly_env" ]; then
       # Poly run from a checkout has no poly command.
+      echo "  Poly: review $POLY_PROFILE/mcp.json, then start Poly once with ${poly_env}and --trust-native-resources."
+    else
       echo "  Poly: review $POLY_PROFILE/mcp.json, then start Poly once with --trust-native-resources."
     fi
     return 0
@@ -2513,6 +2545,8 @@ if [ "$LINKED_ANY" = true ]; then
     # Antigravity also reads.
     prune_retired_agents "$HOME/.gemini/agents" .md
     prune_agent_copies "$HOME/.gemini/agents"
+    # An agy before 1.5.16 still has links here.
+    prune_project_links "$HOME/.gemini/antigravity-cli/skills"
     # Runs before the stale-link loop below, so that loop can then remove
     # the emptied agent directory.
     prune_retired_agents "$HOME/.gemini/antigravity/agents" /agent.json

@@ -293,9 +293,10 @@ with a separate agent folder, its profile. Setup configures that profile as the
 
 The profile is `PI_POLY_PROFILE`, or `~/.poly/agent` when the variable is unset,
 the same choice Poly makes. Like Poly, setup does not expand a tilde in the
-variable, and it reads a relative path from the folder you run setup in. It
-resolves `..` from the path text, as Poly does, so `link/../profile` is the
-`profile` folder beside `link`, wherever `link` points. Setup treats Poly as installed when `poly` is in `PATH`
+variable. It reads a relative path from the folder you run setup in, after
+following any links in that folder's path, as Poly does. It resolves `..` in the
+variable from the path text, so `link/../profile` is the `profile`
+folder beside `link`, wherever `link` points. Setup treats Poly as installed when `poly` is in `PATH`
 or the profile folder exists, which covers Poly run from a checkout. A soul
 activation writes Poly's `AGENTS.md` only then, so machines without Poly get no
 `~/.poly` folder. When setup creates the profile, only your user can read it, as

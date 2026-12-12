@@ -316,6 +316,24 @@ class SetupTests(unittest.TestCase):
         hint = f"PI_POLY_PROFILE={work.resolve()}/profile poly launch"
         self.assertIn(hint, result.stdout)
 
+    def test_relative_poly_profile_starts_at_the_physical_folder(self):
+        # Poly's path.resolve starts at process.cwd(), which has followed the
+        # link, even when the shell's PWD still names the link.
+        other = self.root / "other"
+        (other / "child").mkdir(parents=True)
+        (self.root / "work").mkdir()
+        link = self.root / "work/link"
+        link.symlink_to(other / "child")
+        self.env["PI_POLY_PROFILE"] = "../profile"
+        self.env["PWD"] = str(link)
+        self.stub("poly")
+        self.stub("pi", 'echo "pi --help"')
+        result = self.setup("--only=poly", "--with-serena", "none", cwd=link)
+        self.assertTrue((other / "profile/AGENTS.md").is_file())
+        self.assertFalse((self.root / "work/profile").exists())
+        hint = f"PI_POLY_PROFILE={other.resolve()}/profile poly launch"
+        self.assertIn(hint, result.stdout)
+
     def test_poly_trust_hint_without_a_poly_command(self):
         self.poly.mkdir(parents=True)
         self.stub("pi", 'echo "pi --help"')

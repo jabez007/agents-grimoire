@@ -101,10 +101,11 @@ lexical_path() {
 # like Poly it does not expand a tilde in the variable.
 POLY_PROFILE="${PI_POLY_PROFILE:-$HOME/.poly/agent}"
 # Poly resolves the profile with path.resolve. The Pi helpers expand a leading
-# tilde, so pass them the absolute path Poly would use.
+# tilde, so pass them the absolute path Poly would use. path.resolve starts a
+# relative path at process.cwd(), the physical folder, not the shell's $PWD.
 case "$POLY_PROFILE" in
   /*) ;;
-  *) POLY_PROFILE="$PWD/$POLY_PROFILE" ;;
+  *) POLY_PROFILE="$(pwd -P)/$POLY_PROFILE" ;;
 esac
 POLY_PROFILE="$(lexical_path "$POLY_PROFILE")"
 

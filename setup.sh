@@ -8,7 +8,7 @@
 #   setup.sh none                 # leave the current personality unchanged
 #   setup.sh disconnect           # remove this repository's soul links
 #   setup.sh --only=claude        # configure only the listed CLIs
-#   setup.sh --skip=gemini none   # configure everything except the listed CLIs
+#   setup.sh --skip=opencode none # configure everything except the listed CLIs
 #   setup.sh --install-beads none # explicitly install/update the optional bd CLI
 #   setup.sh --install-review-tools none # install supported reviewer tools
 #   setup.sh --install-security-tools none # install the optional Gitleaks scanner
@@ -21,7 +21,7 @@
 #   setup.sh --install-tokeneconomizer --with-tokeneconomizer none # install and enable TokenEconomizer
 #   setup.sh --only=codex --install-human-oversight-tools none # add optional human oversight tools
 #
-# CLI names: gemini, claude, antigravity (alias: agy), codex, opencode, pi.
+# CLI names: claude, antigravity (alias: agy), codex, opencode, pi, poly.
 # --only and --skip accept comma-separated lists and cannot be combined.
 # Codex setup always configures Approve for me with the workspace-write sandbox.
 # --install-beads explicitly authorizes a global npm install of @beads/bd.
@@ -70,6 +70,8 @@ AUTHORITY_POLICY="$PROJECT_ROOT/instructions/authority.md"
 CLAUDE_WRAPPER_MARKER='<!-- agents-grimoire: managed Claude instructions -->'
 OPENCODE_WRAPPER_MARKER='<!-- agents-grimoire: managed OpenCode instructions -->'
 CODEX_WRAPPER_MARKER='<!-- agents-grimoire: managed Codex instructions -->'
+ANTIGRAVITY_WRAPPER_MARKER='<!-- agents-grimoire: managed Antigravity instructions -->'
+# Marks the GEMINI.md wrapper earlier versions wrote; see migrate_gemini_wrapper.
 GEMINI_WRAPPER_MARKER='<!-- agents-grimoire: managed Gemini instructions -->'
 PI_WRAPPER_MARKER='<!-- agents-grimoire: managed Pi instructions -->'
 SHARED_WRAPPER_MARKER='<!-- agents-grimoire: managed shared instructions -->'
@@ -77,12 +79,56 @@ PI_AGENT_HOME="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 case "$PI_AGENT_HOME" in
   '~/'*) PI_AGENT_HOME="$HOME/${PI_AGENT_HOME#\~/}" ;;
 esac
+# Print an absolute path with . and .. resolved from its text, as Node's
+# path.resolve does. A symlink before a .. does not change the result.
+lexical_path() {
+  local rest="$1/" part result=""
+
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    rest="${rest#*/}"
+    case "$part" in
+    '' | .) ;;
+    ..) result="${result%/*}" ;;
+    *) result="$result/$part" ;;
+    esac
+  done
+  printf '%s\n' "${result:-/}"
+}
+
+# Pi Poly Agent runs its own pinned Pi with this profile as the agent folder.
+# Setup picks it the way Poly does, PI_POLY_PROFILE and then ~/.poly/agent, and
+# like Poly it does not expand a tilde in the variable.
+POLY_PROFILE="${PI_POLY_PROFILE:-$HOME/.poly/agent}"
+# Poly resolves the profile with path.resolve. The Pi helpers expand a leading
+# tilde, so pass them the absolute path Poly would use.
+case "$POLY_PROFILE" in
+  /*) ;;
+  *) POLY_PROFILE="$PWD/$POLY_PROFILE" ;;
+esac
+POLY_PROFILE="$(lexical_path "$POLY_PROFILE")"
+
+# Succeed when a CLI is installed. Poly also counts when its profile exists,
+# because Poly run from a checkout has no poly command on PATH.
+client_present() {
+  case "$1" in
+    antigravity) command -v agy &>/dev/null ;;
+    poly) command -v poly &>/dev/null || [ -d "$POLY_PROFILE" ] ;;
+    *) command -v "$1" &>/dev/null ;;
+  esac
+}
+
+# The profile holds Poly's credentials, and Poly creates it private to the
+# user. Setup does the same when it gets there first.
+make_poly_profile() {
+  (umask 077 && mkdir -p "$POLY_PROFILE")
+}
 
 # Where the primary personality is installed, one row per destination: the CLI
 # whose --only/--skip selection governs the row, the label shown in progress
-# output, and the path. Claude, Codex, Gemini, Pi, and the shared AGENTS.md
-# receive generated wrappers at their paths, which add the baseline and authority
-# policy; OpenCode receives a direct soul link and loads the policies from its
+# output, and the path. Claude, Codex, Antigravity, Pi, Poly, and the shared
+# AGENTS.md receive generated wrappers at their paths, which add the baseline
+# and authority policy; OpenCode receives a direct soul link and loads the policies from its
 # config. Index-matched arrays rather than one delimited string, because a $HOME
 # containing the delimiter would corrupt the mapping.
 #
@@ -98,17 +144,19 @@ esac
 # the first row -- and never from ~/.agents/AGENTS.md, verified with 'codex
 # debug prompt-input', which renders the model-visible prompt offline; a marker
 # in $CODEX_HOME/AGENTS.md appears, the same marker in ~/.agents/AGENTS.md does
-# not. Meanwhile section 5.1 installs Codex skills into ~/.agents/skills, so the
-# directory is not one CLI's either. Anything that honours the convention picks
-# the file up, so it is not withheld on the strength of which CLIs were named.
-SOUL_CLIS=(codex gemini claude opencode pi all)
-SOUL_LABELS=(Codex Gemini Claude OpenCode Pi "shared AGENTS.md")
+# not. Meanwhile section 5.0 links skills into ~/.agents/skills for every CLI
+# that reads it, so the directory is not one CLI's either. Anything that
+# honours the convention picks the file up, so it is not withheld on the
+# strength of which CLIs were named.
+SOUL_CLIS=(codex antigravity claude opencode pi poly all)
+SOUL_LABELS=(Codex Antigravity Claude OpenCode Pi Poly "shared AGENTS.md")
 SOUL_TARGETS=(
   "$HOME/.codex/AGENTS.md"
-  "$HOME/.gemini/GEMINI.md"
+  "$HOME/.gemini/config/AGENTS.md"
   "$HOME/.claude/CLAUDE.md"
   "$HOME/.config/opencode/AGENTS.md"
   "$PI_AGENT_HOME/AGENTS.md"
+  "$POLY_PROFILE/AGENTS.md"
   "$HOME/.agents/AGENTS.md"
 )
 
@@ -118,7 +166,10 @@ soul_row_enabled() {
   local cli="$1"
 
   [ "$cli" = all ] && return 0
-  cli_enabled "$cli"
+  cli_enabled "$cli" || return 1
+  # Other rows are written whether or not their CLI is installed. A Poly row
+  # would create ~/.poly on every machine, so it waits until Poly is present.
+  [ "$cli" != poly ] || client_present poly
 }
 
 is_project_soul_link() {
@@ -146,7 +197,7 @@ is_project_opencode_wrapper() {
   grep -Fqx "$OPENCODE_WRAPPER_MARKER" "$wrapper_path"
 }
 
-# Codex, Gemini, and Pi get copy wrappers: generated files holding copies of the
+# Codex, Antigravity, and Pi get copy wrappers: generated files holding copies of the
 # soul and the authority policy. Takes the path and the CLI's marker line.
 is_project_copy_wrapper() {
   local wrapper_path="$1"
@@ -175,11 +226,11 @@ is_project_soul_config() {
       is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$CODEX_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
-    gemini)
-      is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$GEMINI_WRAPPER_MARKER" ||
+    antigravity)
+      is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$ANTIGRAVITY_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
-    pi)
+    pi | poly)
       is_project_copy_wrapper "${SOUL_TARGETS[index]}" "$PI_WRAPPER_MARKER" ||
         is_project_soul_link "${SOUL_TARGETS[index]}"
       ;;
@@ -257,9 +308,8 @@ write_opencode_wrapper() {
   mv -v "$wrapper_tmp" "$target"
 }
 
-# Codex has no import syntax. Gemini CLI has one, but it refuses paths outside
-# ~/.gemini, and Antigravity, which reads the same GEMINI.md, uses a different
-# syntax. So these wrappers hold copies of the baseline, the soul, and the
+# Codex has no import syntax, and Antigravity's differs from Claude's. So these
+# wrappers hold copies of the baseline, the soul, and the
 # authority policy, in that order, so the soul reads as a layer on the baseline.
 # Comment lines record the sources, so a later run can regenerate the copies
 # after either file changes. The file is replaced only when its content would
@@ -306,15 +356,17 @@ refresh_copy_wrapper() {
   local marker="$3"
   local existing_soul
 
-  if is_project_copy_wrapper "$wrapper_path" "$marker"; then
-    existing_soul="$(copy_wrapper_soul "$wrapper_path")"
+  if is_project_copy_wrapper "$wrapper_path" "$marker" || is_project_soul_link "$wrapper_path"; then
+    if [ -L "$wrapper_path" ]; then
+      existing_soul="$(readlink "$wrapper_path")"
+    else
+      existing_soul="$(copy_wrapper_soul "$wrapper_path")"
+    fi
     if [ -n "$existing_soul" ] && [ ! -f "$existing_soul" ]; then
       echo "  Warning: the recorded $label soul no longer exists: $existing_soul" >&2
       existing_soul=""
     fi
     write_copy_wrapper "$wrapper_path" "$marker" "$existing_soul"
-  elif is_project_soul_link "$wrapper_path"; then
-    write_copy_wrapper "$wrapper_path" "$marker" "$(readlink "$wrapper_path")"
   elif is_adoptable_instructions_path "$wrapper_path"; then
     write_copy_wrapper "$wrapper_path" "$marker"
   else
@@ -325,29 +377,70 @@ refresh_copy_wrapper() {
   fi
 }
 
-# Gemini CLI and Antigravity both read ~/.gemini/GEMINI.md, so either one's
-# block keeps the wrapper current, once per run. A run that activates a soul for
-# Gemini has already written it. Under '--only=antigravity', a soul activation
-# leaves the Gemini soul as recorded and only refreshes the copies.
-GEMINI_WRAPPER_REFRESHED=false
-refresh_gemini_wrapper() {
-  [ "$GEMINI_WRAPPER_REFRESHED" = false ] || return 0
-  GEMINI_WRAPPER_REFRESHED=true
-  [ "$SOUL_REQUESTED_DISCONNECT" = false ] || return 0
-  if [ "$SOUL_ACTION" = activate ] && soul_row_enabled gemini; then
+# Earlier versions wrote the Antigravity instructions to ~/.gemini/GEMINI.md,
+# shared with Gemini CLI. Antigravity reads that file as well as its own, so
+# leaving it would load the policies twice. Remove a managed GEMINI.md, and on
+# a run that selects no soul, carry its soul over to an Antigravity wrapper
+# that setup may still claim. A soul activation or disconnect handles the
+# Antigravity wrapper itself.
+LEGACY_GEMINI_WRAPPER="$HOME/.gemini/GEMINI.md"
+has_legacy_gemini_wrapper() {
+  is_project_copy_wrapper "$LEGACY_GEMINI_WRAPPER" "$GEMINI_WRAPPER_MARKER" ||
+    is_project_soul_link "$LEGACY_GEMINI_WRAPPER"
+}
+
+# Runs after the soul step, so an activation has written Antigravity's wrapper
+# by then. The legacy file goes once that wrapper is setup's and loads, or on
+# disconnect, from the menu or the command line. While the user's own
+# AGENTS.md blocks the wrapper, GEMINI.md stays, so the soul keeps loading and
+# a later run can still carry it over. A soul link whose soul is gone is
+# setup's and loads nothing, so setup replaces it.
+migrate_gemini_wrapper() {
+  local legacy_path="$LEGACY_GEMINI_WRAPPER"
+  local wrapper_path="$HOME/.gemini/config/AGENTS.md"
+  local legacy_soul
+
+  if is_project_copy_wrapper "$legacy_path" "$GEMINI_WRAPPER_MARKER"; then
+    legacy_soul="$(copy_wrapper_soul "$legacy_path")"
+  elif is_project_soul_link "$legacy_path"; then
+    legacy_soul="$(readlink "$legacy_path")"
+  else
     return 0
   fi
-  refresh_copy_wrapper Gemini "$HOME/.gemini/GEMINI.md" "$GEMINI_WRAPPER_MARKER"
+
+  if [ "$SOUL_ACTION" = disconnect ] || [ "$SOUL_REQUESTED_DISCONNECT" = true ]; then
+    rm -v "$legacy_path"
+    return 0
+  fi
+  if [ "$SOUL_ACTION" = none ] && {
+    is_adoptable_instructions_path "$wrapper_path" ||
+      { is_project_soul_link "$wrapper_path" && [ ! -e "$wrapper_path" ]; }
+  }; then
+    [ -z "$legacy_soul" ] || [ -f "$legacy_soul" ] || legacy_soul=""
+    rm -f "$wrapper_path"
+    write_copy_wrapper "$wrapper_path" "$ANTIGRAVITY_WRAPPER_MARKER" "$legacy_soul"
+  fi
+  if is_project_copy_wrapper "$wrapper_path" "$ANTIGRAVITY_WRAPPER_MARKER" ||
+    { is_project_soul_link "$wrapper_path" && [ -e "$wrapper_path" ]; }; then
+    rm -v "$legacy_path"
+  else
+    echo "Warning: keeping $legacy_path; $wrapper_path is not a working copy from setup." >&2
+    echo "  Move that file aside and rerun setup to move the soul to Antigravity's file." >&2
+  fi
 }
 
 # Both of these filter on soul_row_enabled, like the linking does: under
-# '--only=claude' a Gemini link is not this run's to report on or to remove.
+# '--only=claude' a Codex wrapper is not this run's to report on or to remove.
 # Unfiltered, the menu would offer a disconnect that then deleted links for CLIs
 # the run was explicitly told to leave alone. The shared AGENTS.md row is always
 # in scope, so disconnect removes exactly what activation would have written.
 has_project_soul_links() {
   local i
 
+  # Disconnect also removes the GEMINI.md an earlier setup wrote.
+  if soul_row_enabled antigravity && has_legacy_gemini_wrapper; then
+    return 0
+  fi
   for i in "${!SOUL_TARGETS[@]}"; do
     soul_row_enabled "${SOUL_CLIS[i]}" || continue
     if is_project_soul_config "$i"; then
@@ -370,8 +463,9 @@ disconnect_project_souls() {
 }
 
 # Succeed when a directory holds a skill whose frontmatter name is the given
-# name. 'gemini skills link' names its links this way, so a link named after
-# the frontmatter is current even when the directory has another name.
+# name. Gemini CLI's 'gemini skills link' named its links this way, and such a
+# link still resolves to its skill, so it is current even when the directory
+# has another name.
 is_skill_named() {
   local skill_dir="$1"
   local name="$2"
@@ -424,13 +518,16 @@ prune_project_links() {
   return 0
 }
 
-# Agents this repository once installed and has since deleted from agents/,
-# as name|description. Add an entry whenever you delete an agent.
+# Agents this repository deleted from agents/ before generated agent files
+# carried a marker, as name|description. A newer agent file names its source
+# in the marker, and prune_retired_generated_files removes it once that source
+# is gone, so deleting an agent now needs no entry here.
 #
 # Setup writes agents as plain files, which look the same as agents the user
-# wrote by hand, so prune_project_links cannot see them. A file counts as ours
-# only when it has a retired agent's name and still carries the description
-# that agent shipped with. A user's own file under the same name is kept.
+# wrote by hand, so prune_project_links cannot see them. An unmarked file counts
+# as ours only when it has a retired agent's name and still carries the
+# description that agent shipped with. A user's own file under the same name
+# is kept.
 RETIRED_AGENTS=(
   "api-guardian|Expert in API design, contracts, and resilience. Specializes in REST, gRPC, and GraphQL with a focus on contract-first development."
   "chaos-specialist|Expert in system resilience and failure mode analysis for distributed systems."
@@ -461,13 +558,63 @@ prune_retired_agents() {
   return 0
 }
 
+# Succeed when a file is byte-identical to the manifest at agents/$2 now or in
+# any commit. Setup once copied manifests unchanged, so a match proves the copy
+# is ours; a file the user edited never matches.
+is_agent_manifest_copy() {
+  local copy="$1" manifest="agents/$2" revision
+
+  if [ -f "$PROJECT_ROOT/$manifest" ] && cmp -s "$copy" "$PROJECT_ROOT/$manifest"; then
+    return 0
+  fi
+  git -C "$PROJECT_ROOT" rev-parse --verify -q HEAD >/dev/null 2>&1 || return 1
+  while IFS= read -r revision; do
+    if git -C "$PROJECT_ROOT" show "$revision:$manifest" 2>/dev/null | cmp -s - "$copy"; then
+      return 0
+    fi
+  done < <(git -C "$PROJECT_ROOT" log --format=%H -- "$manifest")
+  return 1
+}
+
+# Earlier runs copied the manifests into ~/.gemini/agents for Gemini CLI.
+# Antigravity reads that directory too and refuses to start an agent whose
+# tools it does not know, so remove the copies setup can prove are its own.
+prune_agent_copies() {
+  local dir="$1" copy
+
+  [ -d "$dir" ] || return 0
+  for copy in "$dir"/*.md; do
+    [ -f "$copy" ] && [ ! -L "$copy" ] || continue
+    if is_agent_manifest_copy "$copy" "$(basename "$copy")"; then
+      rm -f "$copy" && echo "    pruned (agent copy): $copy"
+    fi
+  done
+}
+
+# Print a directory's physical path, following symlinks, or nothing when it
+# does not exist. Two paths name the same directory when these match.
+physical_dir() {
+  (cd "$1" 2>/dev/null && pwd -P)
+}
+# A folder that does not exist yet compares by its path.
+same_folder() {
+  local first second
+  first="$(physical_dir "$1")" || first="$1"
+  second="$(physical_dir "$2")" || second="$2"
+  [ "${first%/}" = "${second%/}" ]
+}
+
 # ln treats an existing real directory as a container, creating a nested link
 # instead of installing the skill. Preserve all non-symlink destinations and
-# report the collision; existing symlinks can still be refreshed normally.
+# report the collision. A link this repository made, or a broken one, is
+# refreshed. A working link to a skill elsewhere is the user's and stays.
 link_skill() {
   local source="$1" target="$2"
 
-  if [ -e "$target" ] && [ ! -L "$target" ]; then
+  if { [ -e "$target" ] && [ ! -L "$target" ]; } ||
+    { [ -L "$target" ] && [ -e "$target" ] &&
+      case "$(readlink "$target")" in "$SKILLS_DIR"/*) false ;; *) true ;; esac &&
+      [ "$(physical_dir "$target")" != "$(physical_dir "$source")" ]; }; then
     echo "Warning: Skill not linked; preserving existing path: $target" >&2
     echo "  Move that path aside and rerun setup to install: $source" >&2
     SKIPPED_SKILLS=$((SKIPPED_SKILLS + 1))
@@ -476,6 +623,66 @@ link_skill() {
 
   ln -sfnv "$source" "$target"
   LINKED_ANY=true
+}
+
+# Codex, Antigravity, OpenCode, and Pi all read skills from ~/.agents/skills,
+# so setup links skills there once for all of them. Claude Code reads only
+# ~/.claude/skills and gets its own links.
+SHARED_SKILLS_DIR="$HOME/.agents/skills"
+
+# Succeed when this run configures an installed CLI that reads the shared
+# skills folder.
+uses_shared_skills() {
+  local cli
+
+  for cli in codex antigravity opencode pi poly; do
+    if cli_enabled "$cli" && client_present "$cli"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Earlier runs also linked skills into each CLI's own folder, which now only
+# duplicates the shared folder. Remove this repository's skill links from one
+# such folder: stale ones, and ones whose skill the shared folder now holds.
+# Leave anything else, including links to skills elsewhere.
+unlink_skills_from() {
+  local dir="$1" entry link_target shared
+
+  [ -d "$dir" ] || return 0
+  # PI_CODING_AGENT_DIR=~/.agents makes Pi's folder the shared one, and every
+  # link there is current.
+  [ "$(physical_dir "$dir")" != "$(physical_dir "$SHARED_SKILLS_DIR")" ] || return 0
+  for entry in "$dir"/*; do
+    [ -L "$entry" ] || continue
+    link_target="$(readlink "$entry")"
+    case "$link_target" in
+    "$SKILLS_DIR"/*) ;;
+    *) continue ;;
+    esac
+    # A working link goes only when the shared entry is the same skill. When
+    # link_skill preserved something else there, the old link still works.
+    shared="$SHARED_SKILLS_DIR/$(basename "$link_target")"
+    if [ ! -e "$entry" ] || [ "$(physical_dir "$shared")" = "$(physical_dir "$entry")" ]; then
+      rm -f "$entry" && echo "    removed (now in ~/.agents/skills): $entry"
+    fi
+  done
+}
+
+# agy lists skills from ~/.agents/skills starting with 1.5.16. Earlier versions
+# read only ~/.gemini/antigravity-cli/skills. An agy whose version setup cannot
+# read counts as current.
+AGY_SHARED_SKILLS_VERSION=1.5.16
+agy_reads_shared_skills() {
+  local version
+
+  version="$(agy --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+  [ -n "$version" ] || return 0
+  awk -v have="$version" -v need="$AGY_SHARED_SKILLS_VERSION" 'BEGIN {
+    split(have, a, "."); split(need, b, ".")
+    for (i = 1; i <= 3; i++) if (a[i] + 0 != b[i] + 0) exit !(a[i] + 0 > b[i] + 0)
+  }'
 }
 
 # Link every skill directory into one destination directory.
@@ -517,6 +724,163 @@ convert_command_placeholders() {
   sed -e 's/{{args}}/$ARGUMENTS/g' -e 's/!{\([^}]*\)}/!`\1`/g'
 }
 
+# Print a command's prompt for a CLI that runs no shell before the model reads
+# the prompt: each !{cmd} becomes an instruction to run cmd. Callers replace
+# {{args}} in their CLI's own way.
+command_prompt_for_model() {
+  extract_command_prompt "$1" | sed 's/!{\([^}]*\)}/Run `\1` and read its output./g'
+}
+
+COMMAND_SKILL_MARKER_PREFIX='<!-- agents-grimoire: generated from commands/'
+# Codex reads this policy from a command skill's agents/openai.yaml.
+COMMAND_SKILL_POLICY=$'policy:\n  allow_implicit_invocation: false\n'
+
+# Print the source TOML named by a generated command skill's marker, or nothing
+# when the folder is not one setup generated.
+command_skill_source() {
+  local skill_dir="$1"
+
+  [ -d "$skill_dir" ] && [ ! -L "$skill_dir" ] && [ -f "$skill_dir/SKILL.md" ] &&
+    [ ! -L "$skill_dir/SKILL.md" ] || return 0
+  # Setup writes the marker on the first line after the frontmatter, and the
+  # frontmatter opens on line 1. The same text anywhere else is the user's.
+  awk 'NR == 1 { if ($0 != "---") exit; next }
+    !closed { if ($0 == "---") closed = 1; next }
+    { if (sub(/^<!-- agents-grimoire: generated from commands\//, "") && sub(/ -->$/, "")) print; exit }' \
+    "$skill_dir/SKILL.md"
+}
+
+# Generated command and agent files carry this comment, followed by the source
+# path such as commands/commit.toml. Markdown files have it inside the YAML
+# frontmatter and Codex's TOML agents on their first line. Each CLI's parser
+# drops the comment, so the model never sees it, and setup can tell its own
+# files from ones the user wrote.
+GENERATED_FILE_MARKER='# agents-grimoire: generated from'
+
+# Write stdin to a generated file. The new text goes to a temporary file that
+# is renamed over the target, so setup never writes through a symlink. A
+# symlink at the target is the user's, and setup leaves it and its target. A
+# directory at the target stops setup, because mv would move the file into it.
+write_generated_file() {
+  local target="$1" tmp
+
+  if [ -L "$target" ]; then
+    cat >/dev/null
+    echo "    preserved existing $target; it is a link"
+    return 0
+  fi
+  if [ -d "$target" ]; then
+    cat >/dev/null
+    echo "Error: cannot write $target; it is a directory." >&2
+    return 1
+  fi
+  tmp="$(dirname "$target")/.$(basename "$target").$$.tmp"
+  rm -f "$tmp"
+  (set -C && cat >"$tmp")
+  mv "$tmp" "$target"
+}
+
+# Print the source path named by a generated file's marker, or nothing when
+# setup did not generate the file.
+generated_file_source() {
+  local file="$1"
+
+  [ -f "$file" ] && [ ! -L "$file" ] || return 0
+  case "$file" in
+  *.toml)
+    sed -n '1s|^# agents-grimoire: generated from \([a-z]*/[^/]*\)$|\1|p' "$file"
+    ;;
+  *)
+    # Count the marker only inside frontmatter that opens on line 1 and closes.
+    awk 'NR == 1 { if ($0 != "---") exit; next }
+      $0 == "---" { if (found != "") print found; exit }
+      found == "" && /^# agents-grimoire: generated from [a-z]*\/[^\/]*$/ {
+        found = $0; sub(/^# agents-grimoire: generated from /, "", found)
+      }' "$file"
+    ;;
+  esac
+}
+
+# Remove the generated files in a folder whose source is gone. $2 is the
+# source folder, commands or agents, and $3 the generated files' suffix.
+prune_retired_generated_files() {
+  local dir="$1" kind="$2" suffix="$3" file source
+
+  for file in "$dir"/*"$suffix"; do
+    source=$(generated_file_source "$file")
+    case "$source" in
+    "$kind"/*) ;;
+    *) continue ;;
+    esac
+    [ ! -f "$PROJECT_ROOT/$source" ] || continue
+    rm -f "$file" && echo "    pruned (retired ${kind%s}): $file"
+  done
+}
+
+# Codex and Antigravity have no custom commands, so each command reaches them
+# as a skill only the user can start. Each caller passes a folder that only its
+# CLI reads: OpenCode and Pi read ~/.agents/skills and already have the
+# command, so a skill there would list it twice. A same-named skill without the
+# marker is the user's own and stays. A generated skill whose command is gone
+# is removed.
+install_command_skills() {
+  local dest_dir="$1" cmd_file name skill_dir desc source
+
+  if [ -d "$COMMANDS_DIR" ]; then
+    echo "  Installing commands as skills to: $dest_dir"
+    mkdir -p "$dest_dir"
+  fi
+  for cmd_file in "$COMMANDS_DIR"/*.toml; do
+    [ -f "$cmd_file" ] || continue
+    name=$(basename "$cmd_file" .toml)
+    skill_dir="$dest_dir/$name"
+    if { [ -e "$skill_dir" ] || [ -L "$skill_dir" ]; } &&
+      [ -z "$(command_skill_source "$skill_dir")" ]; then
+      echo "    preserved existing $skill_dir"
+      continue
+    fi
+    # A linked agents folder or policy file is the user's, so setup writes
+    # nothing through it.
+    if [ -L "$skill_dir/agents" ] || [ -L "$skill_dir/agents/openai.yaml" ]; then
+      echo "    preserved existing $skill_dir; it holds a link"
+      continue
+    fi
+    desc=$(extract_toml_string "$cmd_file" description)
+    desc=$(printf '%s' "${desc:-Custom command}" | escape_yaml_double_quoted)
+    mkdir -p "$skill_dir/agents"
+    {
+      printf '%s\n' '---' "name: $name" "description: \"$desc\"" \
+        'disable-model-invocation: true' '---' \
+        "$COMMAND_SKILL_MARKER_PREFIX$name.toml -->"
+      command_prompt_for_model "$cmd_file" |
+        sed -e 's/^{{args}}$/Follow any instructions the user gave with this request./' \
+          -e "s/{{args}}/the user's instructions/g"
+    } | write_generated_file "$skill_dir/SKILL.md"
+    # Codex reads this policy; Antigravity reads disable-model-invocation.
+    printf '%s' "$COMMAND_SKILL_POLICY" | write_generated_file "$skill_dir/agents/openai.yaml"
+    LINKED_ANY=true
+  done
+
+  # Remove only the files setup wrote. Anything the user added keeps the
+  # folder, so the skill stops loading but nothing of theirs is deleted. A
+  # linked agents folder is the user's too, so the prune leaves its target.
+  for skill_dir in "$dest_dir"/*; do
+    source=$(command_skill_source "$skill_dir")
+    [ -n "$source" ] && [ ! -f "$COMMANDS_DIR/$source" ] || continue
+    rm -f "$skill_dir/SKILL.md"
+    if [ ! -L "$skill_dir/agents" ] && [ ! -L "$skill_dir/agents/openai.yaml" ] &&
+      [ "$(cat "$skill_dir/agents/openai.yaml" 2>/dev/null)" = "${COMMAND_SKILL_POLICY%$'\n'}" ]; then
+      rm -f "$skill_dir/agents/openai.yaml"
+    fi
+    rmdir "$skill_dir/agents" 2>/dev/null || true
+    if rmdir "$skill_dir" 2>/dev/null; then
+      echo "    pruned (retired command): $skill_dir"
+    else
+      echo "    pruned (retired command): $skill_dir/SKILL.md; kept the folder for its other files"
+    fi
+  done
+}
+
 extract_frontmatter_value() {
   local file="$1"
   local key="$2"
@@ -533,7 +897,7 @@ extract_frontmatter_value() {
 }
 
 # Print the items of a frontmatter block list ('key:' followed by '  - item'
-# lines), one per line. Agent manifests write their tools this way.
+# lines), one per line. Agent manifests write their capabilities this way.
 extract_frontmatter_list() {
   local file="$1"
   local key="$2"
@@ -552,41 +916,79 @@ extract_frontmatter_list() {
   ' "$file"
 }
 
-# Agent manifests list Gemini CLI tool names. Each row below names a native
-# tool, then the manifest tools that grant it. A generated agent is denied a
-# native tool when its manifest has a tool list and grants none of that row's
-# manifest tools. Tools without a row, including MCP tools, stay inherited.
+# Agent manifests list what an agent may do as capabilities, which belong to
+# no CLI: shell, edit (change existing files), write (create files), web,
+# skills, delegate (start subagents) and ask (ask the user). Reading files is
+# always allowed. Each row below names a native tool, then the capabilities
+# that grant it. A generated agent is denied a native tool when its manifest
+# has a capability list and grants none of that row's capabilities. Tools
+# without a row, including MCP tools, stay inherited.
 CLAUDE_TOOL_MAP='
-Edit replace
-NotebookEdit replace
-Write write_file
-Bash run_shell_command
-WebSearch google_web_search
-WebFetch web_fetch
-Skill activate_skill
-Agent invoke_agent
-AskUserQuestion ask_user
+Edit edit
+NotebookEdit edit
+Write write
+Bash shell
+WebSearch web
+WebFetch web
+Skill skills
+Agent delegate
+AskUserQuestion ask
 '
 
 # OpenCode's edit permission also covers its write and patch tools.
 OPENCODE_PERMISSION_MAP='
-edit replace write_file
-bash run_shell_command
-websearch google_web_search
-webfetch web_fetch
-skill activate_skill
-task invoke_agent
-question ask_user
+edit edit write
+bash shell
+websearch web
+webfetch web
+skill skills
+task delegate
+question ask
 '
 
+# Antigravity's agent tools list is an allow-list, so its map grants rather
+# than denies. Every agent gets the read tools. Each row names a capability,
+# then the Antigravity tools it grants. Antigravity refuses to start an agent
+# that names a tool it does not know, or two names for one tool: view_file and
+# read_file are the same tool, for example. agy 1.2.14 starts an agent with
+# every name below. The skills capability needs no row, since Antigravity
+# agents read skill files.
+ANTIGRAVITY_READ_TOOLS='read_file list_dir grep_search find_by_name'
+ANTIGRAVITY_TOOL_MAP='
+shell run_command command_status
+edit edit_file
+write write_file
+web search_web read_url_content
+delegate invoke_subagent manage_subagents
+ask ask_question
+'
+
+# Print the Antigravity tools to allow an agent, one per line. Prints nothing
+# for a manifest without a capability list, which keeps Antigravity's default.
+allowed_antigravity_tools() {
+  local agent_file="$1"
+  local granted capability tools
+
+  granted="$(extract_frontmatter_list "$agent_file" capabilities)"
+  [ -n "$granted" ] || return 0
+
+  printf '%s\n' $ANTIGRAVITY_READ_TOOLS
+  while read -r capability tools; do
+    [ -n "$capability" ] || continue
+    if grep -Fqx -- "$capability" <<<"$granted"; then
+      printf '%s\n' $tools
+    fi
+  done <<<"$ANTIGRAVITY_TOOL_MAP"
+}
+
 # Print the native tools to deny an agent, one per line, using one of the maps
-# above. Prints nothing for a manifest without a tool list.
+# above. Prints nothing for a manifest without a capability list.
 denied_native_tools() {
   local agent_file="$1"
   local tool_map="$2"
   local granted native sources source
 
-  granted="$(extract_frontmatter_list "$agent_file" tools)"
+  granted="$(extract_frontmatter_list "$agent_file" capabilities)"
   [ -n "$granted" ] || return 0
 
   while read -r native sources; do
@@ -633,6 +1035,21 @@ escape_yaml_double_quoted() {
 # is still valid JSON and so never surfaced as an error.
 escape_json_string() {
   sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e $'s/\t/\\\\t/g'
+}
+
+# Print the agent.json that earlier versions of setup wrote for a manifest
+# into ~/.gemini/antigravity/agents/<name>/. Pruning compares against it to
+# prove a leftover agent.json is ours.
+legacy_antigravity_agent_json() {
+  local agent_file="$1" agent_basename agent_name agent_desc
+
+  agent_basename=$(basename "$agent_file" .md)
+  agent_name=$(extract_frontmatter_value "$agent_file" "name")
+  agent_desc=$(extract_frontmatter_value "$agent_file" "description")
+  printf '{\n  "name": "%s",\n  "description": "%s",\n  "instructions": "%s"\n}\n' \
+    "$(printf '%s' "${agent_name:-$agent_basename}" | escape_json_string)" \
+    "$(printf '%s' "${agent_desc:-AI Agent specialist}" | escape_json_string)" \
+    "$(printf '%s' "$agent_basename.md" | escape_json_string)"
 }
 
 # Read one line of input into the named variable, tolerating a stdin that
@@ -745,10 +1162,10 @@ parse_cli_list() {
     [ -n "$name" ] || continue
     case "$name" in
     agy | antigravity) normalized="antigravity" ;;
-    gemini | claude | codex | opencode | pi) normalized="$name" ;;
+    claude | codex | opencode | pi | poly) normalized="$name" ;;
     *)
       echo "Error: unknown CLI '$name'." >&2
-      echo "Valid names: gemini, claude, antigravity (alias: agy), codex, opencode, pi" >&2
+      echo "Valid names: claude, antigravity (alias: agy), codex, opencode, pi, poly" >&2
       exit 1
       ;;
     esac
@@ -914,12 +1331,10 @@ cli_enabled() {
 
 # Run a callback for each installed client admitted by --only/--skip.
 for_selected_client() {
-  local callback="$1" selected_cli selected_command
-  for selected_cli in codex gemini claude antigravity opencode pi; do
+  local callback="$1" selected_cli
+  for selected_cli in codex claude antigravity opencode pi poly; do
     cli_enabled "$selected_cli" || continue
-    selected_command="$selected_cli"
-    [ "$selected_cli" != antigravity ] || selected_command=agy
-    command -v "$selected_command" &>/dev/null || continue
+    client_present "$selected_cli" || continue
     "$callback" "$selected_cli"
   done
 }
@@ -929,7 +1344,7 @@ if [ "${#OVERSIGHT_ARGS[@]}" -gt 0 ]; then
   select_oversight_client() { oversight_clients+=(--client "$1"); }
   if [ "${OVERSIGHT_ARGS[0]}" = remove ]; then
     # Skill links can be removed after the harness binary has been uninstalled.
-    for oversight_client in codex gemini claude antigravity opencode pi; do
+    for oversight_client in codex claude antigravity opencode pi poly; do
       if cli_enabled "$oversight_client"; then
         select_oversight_client "$oversight_client"
       fi
@@ -956,7 +1371,7 @@ report_no_selected_cli() {
   elif [ "${#SKIP_CLIS[@]}" -gt 0 ]; then
     echo "Error: no supported Agent CLI found in PATH after skipping ${SKIP_CLIS[*]}." >&2
   else
-    echo "Error: No supported Agent CLI (gemini, claude, agy, codex, opencode, pi) found in PATH." >&2
+    echo "Error: No supported Agent CLI (claude, agy, codex, opencode, pi, poly) found in PATH." >&2
     echo "Please install at least one supported CLI to link these skills." >&2
   fi
 }
@@ -988,6 +1403,15 @@ esac
 if cli_enabled claude && command -v claude &>/dev/null; then
   if ! command -v python3 &>/dev/null || ! python3 -c '' &>/dev/null; then
     echo "Error: Claude setup requires python3 to merge the prompt hook into settings.json." >&2
+    exit 1
+  fi
+fi
+
+# Antigravity's prompt hook is a Python script, installed by one. Check before
+# the first write, as for Claude.
+if cli_enabled antigravity && command -v agy &>/dev/null; then
+  if ! command -v python3 &>/dev/null || ! python3 -c '' &>/dev/null; then
+    echo "Error: Antigravity setup requires python3 to install and run the prompt hook." >&2
     exit 1
   fi
 fi
@@ -1507,6 +1931,7 @@ if [ "$INSTALL_TOKENECONOMIZER" = true ]; then
 fi
 
 # --- 4. Apply Personality ---
+
 # Install the selected soul into one row of the SOUL_* tables, honouring
 # --only/--skip. Takes the row index. Claude gets an import wrapper so its
 # turn-level skill policy stays separate from the shared soul source.
@@ -1543,7 +1968,11 @@ link_soul_for() {
     return 0
   fi
 
-  mkdir -p "$(dirname "$target")"
+  if [ "$cli" = poly ]; then
+    make_poly_profile
+  else
+    mkdir -p "$(dirname "$target")"
+  fi
   if [ -L "$target" ] || [ -f "$target" ]; then
     echo "  Updating existing $label personality link..."
   fi
@@ -1551,9 +1980,9 @@ link_soul_for() {
     write_claude_wrapper "$target" "$SOUL_SRC"
   elif [ "$cli" = codex ]; then
     write_copy_wrapper "$target" "$CODEX_WRAPPER_MARKER" "$SOUL_SRC"
-  elif [ "$cli" = gemini ]; then
-    write_copy_wrapper "$target" "$GEMINI_WRAPPER_MARKER" "$SOUL_SRC"
-  elif [ "$cli" = pi ]; then
+  elif [ "$cli" = antigravity ]; then
+    write_copy_wrapper "$target" "$ANTIGRAVITY_WRAPPER_MARKER" "$SOUL_SRC"
+  elif [ "$cli" = pi ] || [ "$cli" = poly ]; then
     write_copy_wrapper "$target" "$PI_WRAPPER_MARKER" "$SOUL_SRC"
   elif [ "$cli" = all ]; then
     write_copy_wrapper "$target" "$SHARED_WRAPPER_MARKER" "$SOUL_SRC"
@@ -1594,12 +2023,22 @@ elif [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
     refresh_copy_wrapper "shared AGENTS.md" "$SHARED_WRAPPER_PATH" "$SHARED_WRAPPER_MARKER"
   fi
 fi
+if soul_row_enabled antigravity; then
+  migrate_gemini_wrapper
+fi
 
 # --- 5. Configure CLIs ---
 # TODO: Support project-local .agents/skills discovery for better cross-agent
 # compatibility without explicit per-CLI linking.
 LINKED_ANY=false
 SKIPPED_SKILLS=0
+
+# 5.0 Shared skills. Runs before the CLI blocks, which remove their old links
+# only for skills the shared folder holds.
+if uses_shared_skills && [ -d "$SKILLS_DIR" ]; then
+  echo "Linking skills to ~/.agents/skills..."
+  link_skills_into "$SHARED_SKILLS_DIR"
+fi
 
 # 5.1 Codex CLI
 if cli_enabled codex && command -v codex &>/dev/null; then
@@ -1612,11 +2051,12 @@ if cli_enabled codex && command -v codex &>/dev/null; then
     refresh_copy_wrapper Codex "$HOME/.codex/AGENTS.md" "$CODEX_WRAPPER_MARKER"
   fi
 
-  # Link skills to the shared user scope that Codex discovers.
-  if [ -d "$SKILLS_DIR" ]; then
-    echo "  Linking skills to ~/.agents/skills..."
-    link_skills_into "$HOME/.agents/skills"
-  fi
+  # Codex adds a UserPromptSubmit hook's output to the prompt as developer
+  # context, the same way Claude does, so it gets Claude's hook. Codex runs a
+  # new or changed hook only after the user trusts it.
+  python3 "$PROJECT_ROOT/shared/install-prompt-hook.py" \
+    "$HOME/.codex/hooks.json" "$SKILLS_DIR/unslop/SKILL.md"
+  echo "  Codex: review and trust the unslop prompt hook with /hooks before it can run."
 
   # Install Agents for Codex (Expects ~/.codex/agents/{name}.toml)
   if [ -d "$AGENTS_DIR" ]; then
@@ -1635,7 +2075,8 @@ if cli_enabled codex && command -v codex &>/dev/null; then
         escaped_desc=$(printf '%s' "$agent_desc" | escape_toml_basic_string)
         escaped_prompt=$(printf '%s\n' "$agent_prompt" | escape_toml_basic_string)
 
-        cat >"$HOME/.codex/agents/$agent_basename.toml" <<EOF
+        write_generated_file "$HOME/.codex/agents/$agent_basename.toml" <<EOF
+$GENERATED_FILE_MARKER agents/$agent_basename.md
 name = "$escaped_name"
 description = "$escaped_desc"
 developer_instructions = """
@@ -1645,120 +2086,23 @@ EOF
         LINKED_ANY=true
       fi
     done
+    prune_retired_generated_files "$HOME/.codex/agents" agents .toml
   fi
 
-  if [ -d "$COMMANDS_DIR" ]; then
-    echo "  Skipping direct command install for Codex CLI."
-    echo "  Codex custom commands should be exposed as skills or plugins; ~/.codex/prompts is not used."
-  fi
+  install_command_skills "$HOME/.codex/skills"
 fi
 
-# 5.2 Gemini CLI (Skills & Agents)
-if cli_enabled gemini && command -v gemini &>/dev/null; then
-  echo "Configuring Gemini CLI..."
-  refresh_gemini_wrapper
-
-  # Link Skills
-  echo "Linking skills from: $SKILLS_DIR"
-  # Gemini also reads ~/.agents/skills, where Codex setup links these skills.
-  # A skill in both places makes Gemini report a conflict on every start, so
-  # link only the skills ~/.agents/skills lacks, and remove links an earlier
-  # run left in ~/.gemini/skills for the rest. Earlier Antigravity runs also
-  # linked skills there under the directory name. Where that differs from the
-  # frontmatter name, the link duplicates Gemini's own, so remove it as well.
-  gemini_skills=()
-  skill_count=0
-  for skill in "$SKILLS_DIR"/*; do
-    [ -f "$skill/SKILL.md" ] || continue
-    skill_count=$((skill_count + 1))
-    skill_base=$(basename "$skill")
-    skill_name=$(extract_frontmatter_value "$skill/SKILL.md" name)
-    skill_name=${skill_name:-$skill_base}
-    gemini_stale_links=()
-    if [ "$skill_base" != "$skill_name" ]; then
-      gemini_stale_links+=("$HOME/.gemini/skills/$skill_base")
-    fi
-    if is_skill_named "$HOME/.agents/skills/$skill_base" "$skill_name"; then
-      echo "  Skipping $skill_name: already in ~/.agents/skills."
-      gemini_stale_links+=("$HOME/.gemini/skills/$skill_name")
-    else
-      gemini_skills+=("$skill")
-    fi
-    for gemini_skill_link in ${gemini_stale_links[@]+"${gemini_stale_links[@]}"}; do
-      if [ -L "$gemini_skill_link" ] && [ "$gemini_skill_link" -ef "$skill" ]; then
-        rm -f "$gemini_skill_link" && echo "    removed: $gemini_skill_link"
-      fi
-    done
-  done
-
-  # 'gemini skills link' asks for security confirmation once per call. Link
-  # the whole directory in one call when no skill was skipped. Without a
-  # terminal on stdin nothing can answer, and setup hangs. A caller who runs
-  # setup without a terminal has already chosen to link these skills, so pass
-  # --consent.
-  gemini_consent=""
-  if [ ! -t 0 ] && [ "${#gemini_skills[@]}" -gt 0 ]; then
-    echo "  No terminal on stdin; passing --consent to gemini skills link."
-    gemini_consent=--consent
-  fi
-  if [ "$skill_count" -gt 0 ] && [ "${#gemini_skills[@]}" -eq "$skill_count" ]; then
-    gemini_skills=("$SKILLS_DIR")
-  fi
-  gemini_link_failed=false
-  for skill in ${gemini_skills[@]+"${gemini_skills[@]}"}; do
-    gemini skills link $gemini_consent "$skill" || gemini_link_failed=true
-  done
-  if [ "$gemini_link_failed" = true ]; then
-    echo "  Warning: Failed to link skills to Gemini."
-  elif [ "${#gemini_skills[@]}" -gt 0 ]; then
-    echo "  Successfully linked skills to Gemini."
-    LINKED_ANY=true
-  fi
-
-  # Link Commands
-  GEMINI_COMMANDS_HOME="$HOME/.gemini/commands"
-  if [ -d "$COMMANDS_DIR" ]; then
-    echo "Linking commands to: $GEMINI_COMMANDS_HOME"
-    mkdir -p "$GEMINI_COMMANDS_HOME"
-    # Link each command file individually to allow other local commands to exist
-    for cmd_file in "$COMMANDS_DIR"/*.toml; do
-      if [ -f "$cmd_file" ]; then
-        ln -sfv "$cmd_file" "$GEMINI_COMMANDS_HOME/$(basename "$cmd_file")"
-        LINKED_ANY=true
-      fi
-    done
-    echo "  Successfully linked commands to Gemini."
-  fi
-
-  # Copy Agents (Gemini CLI does not currently support symlinks for custom agents)
-  # See: https://github.com/google-gemini/gemini-cli/issues/20079
-  GEMINI_AGENTS_HOME="$HOME/.gemini/agents"
-  if [ -d "$AGENTS_DIR" ]; then
-    echo "Installing agents to: $GEMINI_AGENTS_HOME"
-    mkdir -p "$GEMINI_AGENTS_HOME"
-    for agent_file in "$AGENTS_DIR"/*.md; do
-      if [ -f "$agent_file" ]; then
-        dest_file="$GEMINI_AGENTS_HOME/$(basename "$agent_file")"
-        rm -f "$dest_file"
-        cp -v "$agent_file" "$dest_file"
-        LINKED_ANY=true
-      fi
-    done
-    echo "  Successfully installed agents to Gemini."
-  fi
-fi
-
-# 5.3 Claude Code (Anthropic)
+# 5.2 Claude Code (Anthropic)
 if cli_enabled claude && command -v claude &>/dev/null; then
   echo "Configuring Claude Code..."
 
   # Claude reads the baseline's code navigation rule and still greps, so
   # every prompt repeats it after unslop.
-  python3 "$PROJECT_ROOT/claude/install-prompt-hook.py" \
+  python3 "$PROJECT_ROOT/shared/install-prompt-hook.py" \
     "$HOME/.claude/settings.json" "$SKILLS_DIR/unslop/SKILL.md" \
     "$PROJECT_ROOT/claude/prompt-reminders.md"
 
-  # 5.3.1 Link Skills to ~/.claude/skills
+  # 5.2.1 Link Skills to ~/.claude/skills
   if [ -d "$SKILLS_DIR" ]; then
     echo "  Linking skills to ~/.claude/skills..."
     link_skills_into "$HOME/.claude/skills"
@@ -1788,7 +2132,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
     fi
   fi
 
-  # 5.3.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
+  # 5.2.2 Install Agents for Claude (Expects ~/.claude/agents/{name}.md)
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: ~/.claude/agents..."
     mkdir -p "$HOME/.claude/agents"
@@ -1808,18 +2152,20 @@ if cli_enabled claude && command -v claude &>/dev/null; then
           echo "---"
           echo "name: \"$escaped_agent_name\""
           echo "description: \"$escaped_agent_desc\""
+          echo "$GENERATED_FILE_MARKER agents/$agent_basename.md"
           if [ -n "$denied_tools" ]; then
             echo "disallowedTools: $denied_tools"
           fi
           echo "---"
           printf '%s\n' "$agent_prompt"
-        } >"$HOME/.claude/agents/$agent_basename.md"
+        } | write_generated_file "$HOME/.claude/agents/$agent_basename.md"
         LINKED_ANY=true
       fi
     done
+    prune_retired_generated_files "$HOME/.claude/agents" agents .md
   fi
 
-  # 5.3.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
+  # 5.2.3 Install Commands for Claude (Expects ~/.claude/commands/{name}.md)
   if [ -d "$COMMANDS_DIR" ]; then
     echo "  Installing commands to: ~/.claude/commands..."
     mkdir -p "$HOME/.claude/commands"
@@ -1866,6 +2212,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
         {
           echo "---"
           echo "description: \"$escaped_cmd_desc\""
+          echo "$GENERATED_FILE_MARKER commands/$cmd_basename.toml"
           if [ -n "$cmd_allowed_tools" ]; then
             echo "allowed-tools:"
             while IFS= read -r allowed_tool; do
@@ -1875,86 +2222,90 @@ if cli_enabled claude && command -v claude &>/dev/null; then
           fi
           echo "---"
           printf '%s\n' "$cmd_prompt"
-        } >"$HOME/.claude/commands/$cmd_basename.md"
+        } | write_generated_file "$HOME/.claude/commands/$cmd_basename.md"
         LINKED_ANY=true
       fi
     done
   fi
+  # Outside the guard, so the last retired command goes too.
+  prune_retired_generated_files "$HOME/.claude/commands" commands .md
 fi
 
-# 5.4 Antigravity CLI (agy)
+# 5.3 Antigravity CLI (agy)
 if cli_enabled antigravity && command -v agy &>/dev/null; then
   echo "Configuring Antigravity CLI (agy)..."
-  refresh_gemini_wrapper
-
-  # Link skills to Antigravity's own skill directories. ~/.gemini/skills is
-  # left to Gemini setup: Gemini reads it, so a link there would duplicate
-  # skills Gemini already finds in ~/.agents/skills.
-  SKILL_TARGETS=(
-    "$HOME/.gemini/antigravity/skills"
-    "$HOME/.gemini/antigravity-cli/skills"
-  )
-  AGY_AGENTS_HOME="$HOME/.gemini/antigravity/agents"
-
-  ## make sure skills directories exist
-  for target in "${SKILL_TARGETS[@]}"; do
-    mkdir -p "$target"
-  done
-
-  if [ -d "$SKILLS_DIR" ]; then
-    for target in "${SKILL_TARGETS[@]}"; do
-      echo "  Linking skills to: $target"
-      link_skills_into "$target"
-    done
+  if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
+    refresh_copy_wrapper Antigravity "$HOME/.gemini/config/AGENTS.md" "$ANTIGRAVITY_WRAPPER_MARKER"
   fi
 
-  # Install Agents (Antigravity expects agents/{agent_name}/agent.json)
+  AGY_AGENTS_HOME="$HOME/.gemini/config/agents"
+
+  # Antigravity has no per-prompt hook. Its PreInvocation hook runs before
+  # every model call, and the runner injects unslop on a turn's first call.
+  python3 "$PROJECT_ROOT/shared/install-prompt-hook.py" --antigravity \
+    "$HOME/.gemini/config/hooks.json" "$SKILLS_DIR/unslop/SKILL.md"
+
+  # Antigravity reads the shared skills folder, linked above. An older agy
+  # keeps its own folder's links, and setup refreshes them.
+  unlink_skills_from "$HOME/.gemini/antigravity/skills"
+  if agy_reads_shared_skills; then
+    unlink_skills_from "$HOME/.gemini/antigravity-cli/skills"
+  elif [ -d "$SKILLS_DIR" ]; then
+    echo "  agy before $AGY_SHARED_SKILLS_VERSION does not read ~/.agents/skills."
+    echo "  Linking skills to: ~/.gemini/antigravity-cli/skills"
+    link_skills_into "$HOME/.gemini/antigravity-cli/skills"
+  fi
+  # Only the agy CLI reads this folder; the Antigravity app reads
+  # ~/.gemini/antigravity/skills.
+  install_command_skills "$HOME/.gemini/antigravity-cli/skills"
+
+  # Install agents as Markdown files in the global agent folder that the
+  # Antigravity CLI and app share. Antigravity rejects an agent whose tools it
+  # does not know, so the tools list holds only Antigravity names.
   if [ -d "$AGENTS_DIR" ]; then
     echo "  Installing agents to: $AGY_AGENTS_HOME"
     mkdir -p "$AGY_AGENTS_HOME"
     for agent_file in "$AGENTS_DIR"/*.md; do
       if [ -f "$agent_file" ]; then
         agent_basename=$(basename "$agent_file" .md)
-        agent_dest_dir="$AGY_AGENTS_HOME/$agent_basename"
-        mkdir -p "$agent_dest_dir"
-
-        # Extract name and description from frontmatter.
-        #
-        # Uses the shared helper rather than grep: the helper is scoped to the
-        # frontmatter block, so a 'name:' line in the agent body cannot win. A
-        # grep pipeline could not supply a default either -- '|| echo' there
-        # tests the exit status of the trailing sed, which succeeds on empty
-        # input, so the fallback never fired and the value silently went empty.
         agent_name=$(extract_frontmatter_value "$agent_file" "name")
         agent_desc=$(extract_frontmatter_value "$agent_file" "description")
         agent_name=${agent_name:-$agent_basename}
         agent_desc=${agent_desc:-AI Agent specialist}
+        agent_prompt=$(normalize_agent_prompt "$agent_file" "antigravity")
+        escaped_agent_name=$(printf '%s' "$agent_name" | escape_yaml_double_quoted)
+        escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_yaml_double_quoted)
+        allowed_tools=$(allowed_antigravity_tools "$agent_file")
+        agy_agent="$AGY_AGENTS_HOME/$agent_basename.md"
+        # Antigravity documents this folder for the user's own global agents.
+        # Replace only a file setup wrote.
+        if { [ -e "$agy_agent" ] || [ -L "$agy_agent" ]; } &&
+          [ -z "$(generated_file_source "$agy_agent")" ]; then
+          echo "Warning: Antigravity agent not installed; preserving existing file: $agy_agent" >&2
+          echo "  Move that file aside and rerun setup to install: $agent_file" >&2
+          continue
+        fi
 
-        escaped_agent_name=$(printf '%s' "$agent_name" | escape_json_string)
-        escaped_agent_desc=$(printf '%s' "$agent_desc" | escape_json_string)
-        # Escaped despite coming from a filename rather than frontmatter: an
-        # agent file whose name contains a quote or backslash would otherwise
-        # emit invalid JSON. Escaping also keeps the value pointing at the real
-        # file, since it decodes back to the name the link below is given.
-        escaped_agent_instructions=$(printf '%s' "$agent_basename.md" | escape_json_string)
-
-        # Generate agent.json
-        cat >"$agent_dest_dir/agent.json" <<EOF
-{
-  "name": "$escaped_agent_name",
-  "description": "$escaped_agent_desc",
-  "instructions": "$escaped_agent_instructions"
-}
-EOF
-        # Link the instructions file
-        ln -sfv "$agent_file" "$agent_dest_dir/$agent_basename.md"
+        {
+          echo "---"
+          echo "name: \"$escaped_agent_name\""
+          echo "description: \"$escaped_agent_desc\""
+          echo "$GENERATED_FILE_MARKER agents/$agent_basename.md"
+          if [ -n "$allowed_tools" ]; then
+            echo "tools:"
+            printf '  - %s\n' $allowed_tools
+          fi
+          echo "---"
+          printf '%s\n' "$agent_prompt"
+        } | write_generated_file "$agy_agent"
         LINKED_ANY=true
       fi
     done
+    prune_retired_generated_files "$AGY_AGENTS_HOME" agents .md
   fi
 fi
 
-# 5.5 OpenCode
+# 5.4 OpenCode
 if cli_enabled opencode && command -v opencode &>/dev/null; then
   echo "Configuring OpenCode..."
   OPENCODE_HOME="$HOME/.config/opencode"
@@ -1984,11 +2335,8 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
     echo "  Add these paths to \"instructions\" in $OPENCODE_CONFIG_PATH: $BASELINE_POLICY $AUTHORITY_POLICY"
   fi
 
-  # Link Skills to OpenCode's native global discovery path.
-  if [ -d "$SKILLS_DIR" ]; then
-    echo "  Linking skills to: $OPENCODE_HOME/skills..."
-    link_skills_into "$OPENCODE_HOME/skills"
-  fi
+  # OpenCode reads the shared skills folder, linked above.
+  unlink_skills_from "$OPENCODE_HOME/skills"
 
   # Install Agents as OpenCode subagents.
   if [ -d "$AGENTS_DIR" ]; then
@@ -2006,6 +2354,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         {
           echo "---"
           echo "description: \"$escaped_agent_desc\""
+          echo "$GENERATED_FILE_MARKER agents/$agent_basename.md"
           echo "mode: subagent"
           if [ -n "$denied_permissions" ]; then
             echo "permission:"
@@ -2013,10 +2362,11 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
           fi
           echo "---"
           printf '%s\n' "$agent_prompt"
-        } >"$OPENCODE_HOME/agents/$agent_basename.md"
+        } | write_generated_file "$OPENCODE_HOME/agents/$agent_basename.md"
         LINKED_ANY=true
       fi
     done
+    prune_retired_generated_files "$OPENCODE_HOME/agents" agents .md
   fi
 
   # Convert TOML commands to OpenCode's Markdown command format.
@@ -2031,9 +2381,10 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         escaped_cmd_desc=$(printf '%s' "$cmd_desc" | escape_yaml_double_quoted)
         cmd_prompt=$(extract_command_prompt "$cmd_file" | convert_command_placeholders)
 
-        cat >"$OPENCODE_HOME/commands/$cmd_basename.md" <<EOF
+        write_generated_file "$OPENCODE_HOME/commands/$cmd_basename.md" <<EOF
 ---
 description: "$escaped_cmd_desc"
+$GENERATED_FILE_MARKER commands/$cmd_basename.toml
 ---
 $cmd_prompt
 EOF
@@ -2041,39 +2392,94 @@ EOF
       fi
     done
   fi
+  prune_retired_generated_files "$OPENCODE_HOME/commands" commands .md
 fi
 
-# 5.6 Pi coding agent
-if cli_enabled pi && command -v pi &>/dev/null; then
-  echo "Configuring Pi..."
+# 5.5 Pi coding agent, standalone and inside Pi Poly Agent
+# Configure one Pi agent folder. Pi reads skills from the shared folder, linked
+# above, whatever its agent folder is. Setup replaces a prompt only if it
+# carries setup's marker. Earlier setups wrote Pi's prompts without one, so with
+# adopt_unmarked=true an unmarked prompt of the same name is setup's too.
+configure_pi_agent_home() {
+  local label="$1" agent_home="$2" adopt_unmarked="$3"
+  local cmd_file cmd_basename cmd_desc escaped_cmd_desc cmd_prompt prompt_file
+
+  echo "Configuring $label..."
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
-    refresh_copy_wrapper Pi "$PI_AGENT_HOME/AGENTS.md" "$PI_WRAPPER_MARKER"
+    refresh_copy_wrapper "$label" "$agent_home/AGENTS.md" "$PI_WRAPPER_MARKER"
   fi
 
-  mkdir -p "$PI_AGENT_HOME/prompts"
-  link_skills_into "$PI_AGENT_HOME/skills"
+  mkdir -p "$agent_home/prompts"
+  unlink_skills_from "$agent_home/skills"
 
-  # Pi templates do not execute Gemini's !{command} substitutions. Ask the
-  # model to run those commands instead, and keep Pi's argument placeholder.
+  # Pi templates do not execute Gemini's !{command} substitutions, so the
+  # prompt asks the model to run those commands, and keeps Pi's argument
+  # placeholder.
   for cmd_file in "$COMMANDS_DIR"/*.toml; do
     [ -f "$cmd_file" ] || continue
     cmd_basename=$(basename "$cmd_file" .toml)
+    prompt_file="$agent_home/prompts/$cmd_basename.md"
+    if [ "$adopt_unmarked" = false ] && [ -f "$prompt_file" ] && [ ! -L "$prompt_file" ] &&
+      [ -z "$(generated_file_source "$prompt_file")" ]; then
+      echo "    preserved existing $prompt_file"
+      continue
+    fi
     cmd_desc=$(extract_toml_string "$cmd_file" description)
     escaped_cmd_desc=$(printf '%s' "${cmd_desc:-Custom command}" | escape_yaml_double_quoted)
-    cmd_prompt=$(extract_command_prompt "$cmd_file" | sed 's/{{args}}/$ARGUMENTS/g; s/!{\([^}]*\)}/Run `\1` and read its output./g')
+    # The single-quoted $ARGUMENTS is literal output.
+    # shellcheck disable=SC2016
+    cmd_prompt=$(command_prompt_for_model "$cmd_file" | sed 's/{{args}}/$ARGUMENTS/g')
     {
-      printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" '---'
+      printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" \
+        "$GENERATED_FILE_MARKER commands/$cmd_basename.toml" '---'
       printf '%s\n' "$cmd_prompt"
-    } >"$PI_AGENT_HOME/prompts/$cmd_basename.md"
+    } | write_generated_file "$prompt_file"
     LINKED_ANY=true
   done
+  prune_retired_generated_files "$agent_home/prompts" commands .md
   echo "  Skipping agents: Pi core has no subagent loader."
+}
+
+if cli_enabled pi && client_present pi; then
+  # Poly's launcher sets PI_CODING_AGENT_DIR to its profile. Pi's folder is
+  # then the Poly profile, which gets Poly's rule whether or not this run
+  # selects Poly.
+  pi_adopts_unmarked=true
+  if same_folder "$PI_AGENT_HOME" "$POLY_PROFILE"; then
+    pi_adopts_unmarked=false
+  fi
+  configure_pi_agent_home Pi "$PI_AGENT_HOME" "$pi_adopts_unmarked"
+fi
+if cli_enabled poly && client_present poly; then
+  make_poly_profile
+  configure_pi_agent_home Poly "$POLY_PROFILE" false
 fi
 
 # Register stdio commands without starting servers or indexing this checkout.
 # MemPalace activation also includes its supported hooks and transcript backfill.
 configure_optional_mcp() {
   local selected_cli="$1"
+  # Poly's Pi reads mcp.json from the Poly profile, so the Pi installers write
+  # there. Poly loads no native resources until the user trusts them.
+  if [ "$selected_cli" = poly ]; then
+    make_poly_profile
+    echo "  Poly profile $POLY_PROFILE:"
+    PI_CODING_AGENT_DIR="$POLY_PROFILE" configure_optional_mcp pi
+    # Without the variable, Poly opens the default profile, not this one.
+    local poly_env=""
+    if [ -n "${PI_POLY_PROFILE:-}" ]; then
+      poly_env="PI_POLY_PROFILE=$(printf '%q' "$POLY_PROFILE") "
+    fi
+    if command -v poly &>/dev/null; then
+      echo "  Poly: review $POLY_PROFILE/mcp.json, then run '${poly_env}poly launch --trust-native-resources' once."
+    elif [ -n "$poly_env" ]; then
+      # Poly run from a checkout has no poly command.
+      echo "  Poly: review $POLY_PROFILE/mcp.json, then start Poly once with ${poly_env}and --trust-native-resources."
+    else
+      echo "  Poly: review $POLY_PROFILE/mcp.json, then start Poly once with --trust-native-resources."
+    fi
+    return 0
+  fi
   if [ "$WITH_SERENA" = true ]; then
     if [ "$INSTALL_SERENA" = true ]; then
       python3 "$PROJECT_ROOT/mcp/install-serena.py" --installed "$selected_cli" "$SERENA_SERVER"
@@ -2112,10 +2518,11 @@ fi
 # Runs after linking, so anything still pointing into this repository without a
 # matching source is genuinely stale rather than not-yet-created.
 #
-# Generated agents and commands (Claude, Codex, OpenCode, Gemini) are plain
-# files that look the same as ones the user wrote by hand. Setup removes only
-# the agents listed in RETIRED_AGENTS, and leaves other generated files for
-# manual cleanup.
+# Generated agent and command files carry a marker naming their source, and
+# each CLI's install step prunes the marked files whose source is gone. Here
+# setup removes older, unmarked files: the agents listed in RETIRED_AGENTS and
+# unchanged manifest copies in ~/.gemini/agents. Setup no longer configures
+# Gemini CLI, so it leaves ~/.gemini/skills and ~/.gemini/commands alone.
 if [ "$LINKED_ANY" = true ]; then
   echo "Pruning stale links from previous runs..."
 
@@ -2124,39 +2531,40 @@ if [ "$LINKED_ANY" = true ]; then
     prune_project_links "$HOME/.claude/skills"
     prune_retired_agents "$HOME/.claude/agents" .md
   fi
+  if uses_shared_skills; then
+    prune_project_links "$SHARED_SKILLS_DIR"
+  fi
   if cli_enabled codex && command -v codex &>/dev/null; then
-    prune_project_links "$HOME/.agents/skills"
     prune_retired_agents "$HOME/.codex/agents" .toml
   fi
-  if cli_enabled pi && command -v pi &>/dev/null; then
-    prune_project_links "$PI_AGENT_HOME/skills"
-  fi
   if cli_enabled opencode && command -v opencode &>/dev/null; then
-    prune_project_links "$HOME/.config/opencode/skills"
     prune_retired_agents "$HOME/.config/opencode/agents" .md
   fi
-  if cli_enabled gemini && command -v gemini &>/dev/null; then
-    prune_project_links "$HOME/.gemini/skills"
-    prune_project_links "$HOME/.gemini/commands"
-    prune_retired_agents "$HOME/.gemini/agents" .md
-  fi
   if cli_enabled antigravity && command -v agy &>/dev/null; then
-    prune_project_links "$HOME/.gemini/antigravity/skills"
+    # Earlier Gemini CLI runs left agents in ~/.gemini/agents, which
+    # Antigravity also reads.
+    prune_retired_agents "$HOME/.gemini/agents" .md
+    prune_agent_copies "$HOME/.gemini/agents"
+    # An agy before 1.5.16 still has links here.
     prune_project_links "$HOME/.gemini/antigravity-cli/skills"
     # Runs before the stale-link loop below, so that loop can then remove
     # the emptied agent directory.
     prune_retired_agents "$HOME/.gemini/antigravity/agents" /agent.json
+    prune_retired_agents "$HOME/.gemini/config/agents" .md
   fi
 
-  # Antigravity nests instruction links inside agent directories. A stale link
-  # proves ownership of that link only. Keep agent.json and any user files for
-  # manual cleanup, unless prune_retired_agents above proved agent.json ours.
+  # Earlier runs wrote each Antigravity agent as agents/<name>/agent.json plus
+  # an instructions link into agents/, a layout Antigravity no longer reads.
+  # Those links are ours. An agent.json is ours when it matches what setup
+  # wrote for the current manifest, or prune_retired_agents above proved it
+  # ours. Keep anything else for manual cleanup.
   AGY_PRUNE_HOME="$HOME/.gemini/antigravity/agents"
   if cli_enabled antigravity && command -v agy &>/dev/null && [ -d "$AGY_PRUNE_HOME" ]; then
     for agent_dir in "$AGY_PRUNE_HOME"/*; do
       [ -d "$agent_dir" ] || continue
       [ ! -L "$agent_dir" ] || continue
-      agent_link="$agent_dir/$(basename "$agent_dir").md"
+      agent_basename="$(basename "$agent_dir")"
+      agent_link="$agent_dir/$agent_basename.md"
       [ -L "$agent_link" ] || continue
 
       agent_link_target="$(readlink "$agent_link")"
@@ -2165,12 +2573,15 @@ if [ "$LINKED_ANY" = true ]; then
       *) continue ;;
       esac
 
-      if [ ! -e "$agent_link" ]; then
-        rm -f "$agent_link"
-        echo "    pruned (source gone): $agent_link"
-        if ! rmdir "$agent_dir" 2>/dev/null; then
-          echo "    Preserved remaining agent files for manual cleanup: $agent_dir"
-        fi
+      rm -f "$agent_link"
+      echo "    pruned (legacy agent link): $agent_link"
+      agent_manifest="$AGENTS_DIR/$agent_basename.md"
+      if [ -f "$agent_dir/agent.json" ] && [ -f "$agent_manifest" ] &&
+        legacy_antigravity_agent_json "$agent_manifest" | cmp -s - "$agent_dir/agent.json"; then
+        rm -f "$agent_dir/agent.json"
+      fi
+      if ! rmdir "$agent_dir" 2>/dev/null; then
+        echo "    Preserved remaining agent files for manual cleanup: $agent_dir"
       fi
     done
   fi

@@ -100,7 +100,7 @@ def main():
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--install", type=Path, metavar="BIN_DIRECTORY")
     actions.add_argument("--check", type=Path, metavar="EXECUTABLE")
-    parser.add_argument("client", nargs="?", choices=("claude", "codex", "gemini", "antigravity", "opencode", "pi"))
+    parser.add_argument("client", nargs="?", choices=("claude", "codex", "antigravity", "opencode", "pi"))
     parser.add_argument("executable", nargs="?", type=Path)
     args = parser.parse_args()
     if (args.install or args.check) and (args.client or args.executable):

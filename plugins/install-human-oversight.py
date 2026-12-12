@@ -65,8 +65,12 @@ TOOLS = {
 }
 FLOORPLAN_ID = "floorplan@floorplan"
 NATIVE_CLIENTS = ("claude", "codex")
-SKILL_CLIENTS = (*NATIVE_CLIENTS, "opencode", "pi")
-CLIENTS = (*SKILL_CLIENTS, "gemini", "antigravity")
+# These clients all read ~/.agents/skills, so one link there serves them all.
+SHARED_SKILL_CLIENTS = ("codex", "antigravity", "opencode", "pi", "poly")
+SKILL_CLIENTS = ("claude", *SHARED_SKILL_CLIENTS)
+# agy lists ~/.agents/skills starting with this release, as setup.sh's
+# AGY_SHARED_SKILLS_VERSION records.
+AGY_SHARED_SKILLS_VERSION = (1, 5, 16)
 RECEIPT = ".agents-grimoire.json"
 BUNDLE_FORMAT = 1
 
@@ -85,9 +89,18 @@ def run(*args, env=None):
 
 def skill_dir(client):
     home = Path.home()
+    if client in SHARED_SKILL_CLIENTS:
+        return home.absolute() / ".agents/skills"
+    return (
+        Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude").expanduser().absolute()
+        / "skills"
+    )
+
+
+def old_skill_dir(client):
+    """Return where earlier versions linked OpenCode or Pi skills."""
+    home = Path.home()
     return {
-        "claude": Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude"),
-        "codex": home / ".agents",
         "opencode": home / ".config/opencode",
         "pi": Path(os.environ.get("PI_CODING_AGENT_DIR") or home / ".pi/agent"),
     }[client].expanduser().absolute() / "skills"
@@ -222,18 +235,31 @@ def install_bundle(path, tool):
 
 def register_skill(client, skill, remove):
     target = skill_dir(client) / skill.name
-    if target.is_symlink() and os.readlink(target) == str(skill):
+    linked = target.is_symlink() and os.readlink(target) == str(skill)
+    if linked:
         if remove:
             target.unlink()
             print(f"  {client}: removed {skill.name}")
-        return
-    if target.exists() or target.is_symlink():
+    elif target.exists() or target.is_symlink():
         print(f"  {client}: preserved existing {target}", file=sys.stderr)
-        return
-    if not remove:
+    elif not remove:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.symlink_to(skill, target_is_directory=True)
         print(f"  {client}: linked {target}")
+        linked = True
+    # Earlier versions linked OpenCode and Pi skills into their own folders,
+    # which now only duplicate the shared link. Remove an old link that points
+    # at this managed skill, on install only once the shared link is in place,
+    # and never when the old folder is the shared one.
+    if client in ("opencode", "pi") and (remove or linked):
+        old = old_skill_dir(client) / skill.name
+        if (
+            old.parent.resolve() != target.parent.resolve()
+            and old.is_symlink()
+            and os.readlink(old) == str(skill)
+        ):
+            old.unlink()
+            print(f"  {client}: removed old link {old}")
 
 
 def native_rows(client, marketplace=False):
@@ -332,13 +358,36 @@ def selected_tools(parser, raw):
     return tools
 
 
-def plan_registrations(names, clients):
+def agy_reads_shared_skills():
+    """Return False for an agy too old to read ~/.agents/skills.
+
+    Like setup.sh, count an agy whose version cannot be read as current.
+    """
+    try:
+        output = run("agy", "--version")
+    except (OSError, subprocess.SubprocessError):
+        return True
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", output)
+    return not match or tuple(map(int, match.groups())) >= AGY_SHARED_SKILLS_VERSION
+
+
+def plan_registrations(names, clients, install):
+    # Removal still deletes the shared links an older agy cannot read.
+    old_agy = install and "antigravity" in clients and not agy_reads_shared_skills()
     registrations = {}
     for name in names:
         supported = NATIVE_CLIENTS if name == "floorplan" else SKILL_CLIENTS
+        if old_agy:
+            supported = tuple(client for client in supported if client != "antigravity")
         registrations[name] = [client for client in clients if client in supported]
         for client in clients:
-            if client not in supported:
+            if client == "antigravity" and old_agy and name != "floorplan":
+                version = ".".join(map(str, AGY_SHARED_SKILLS_VERSION))
+                print(
+                    f"  antigravity: {name} needs agy {version} or newer"
+                    " and was skipped."
+                )
+            elif client not in supported:
                 print(
                     f"  {client}: {name} registration is unsupported and was skipped."
                 )
@@ -377,14 +426,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("fetch", "install", "remove"))
     parser.add_argument("tools")
-    parser.add_argument("--client", action="append", choices=CLIENTS, default=[])
+    parser.add_argument("--client", action="append", choices=SKILL_CLIENTS, default=[])
     args = parser.parse_args()
     if args.action == "fetch" and args.client:
         parser.error(
             "fetch does not accept --client. Use install to register a harness."
         )
     names = selected_tools(parser, args.tools)
-    registrations = plan_registrations(names, args.client)
+    registrations = plan_registrations(names, args.client, args.action == "install")
     if args.action == "install" and not any(registrations.values()):
         parser.error(
             "no selected, installed harness supports these tools. Use fetch for standalone use."

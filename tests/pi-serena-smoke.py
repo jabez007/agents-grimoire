@@ -14,6 +14,8 @@ import unittest
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SETUP = PROJECT_ROOT / "setup.sh"
 INSTALLER = PROJECT_ROOT / "mcp/install-serena.py"
+# Setup detects these CLIs on PATH, so the fixture hides the host's copies.
+HARNESSES = ("agy", "claude", "codex", "opencode", "pi", "poly")
 
 
 class SetupTests(unittest.TestCase):
@@ -25,8 +27,15 @@ class SetupTests(unittest.TestCase):
         self.bin = self.root / "bin"
         self.home.mkdir()
         self.bin.mkdir()
-        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin")
-        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"):
+        system = self.root / "system"
+        system.mkdir()
+        for folder in ("/usr/bin", "/bin"):
+            for tool in Path(folder).iterdir():
+                link = system / tool.name
+                if tool.name not in HARNESSES and not link.is_symlink():
+                    link.symlink_to(tool)
+        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:{system}")
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_POLY_PROFILE", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
         # Setup's python3 must be 3.11+, like the one running this test. The
         # system python3 in /usr/bin can be older.
@@ -36,15 +45,17 @@ class SetupTests(unittest.TestCase):
         self.stub("uvx", "exit 99")
         self.stub("npm", "exit 99")
         self.pi = self.home / ".pi/agent"
+        self.poly = self.home / ".poly/agent"
 
     def stub(self, name, body="exit 0"):
         path = self.bin / name
         path.write_text("#!/bin/sh\n" + body + "\n")
         path.chmod(0o755)
 
-    def setup(self, *args, success=True):
+    def setup(self, *args, success=True, cwd=None):
         result = subprocess.run(
-            [str(SETUP), *args], env=self.env, input="", capture_output=True, text=True
+            [str(SETUP), *args],
+            env=self.env, input="", capture_output=True, text=True, cwd=cwd,
         )
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result
@@ -55,9 +66,11 @@ class SetupTests(unittest.TestCase):
         self.assertIn("managed Pi instructions", wrapper)
         self.assertIn((PROJECT_ROOT / "instructions/baseline.md").read_text(), wrapper)
         self.assertIn((PROJECT_ROOT / "instructions/authority.md").read_text(), wrapper)
+        # Pi reads ~/.agents/skills whatever its agent folder is.
         for skill in (PROJECT_ROOT / "skills").iterdir():
             if skill.is_dir():
-                self.assertEqual((self.pi / "skills" / skill.name).readlink(), skill)
+                self.assertEqual((self.home / ".agents/skills" / skill.name).readlink(), skill)
+        self.assertFalse((self.pi / "skills").exists())
         prompt = (self.pi / "prompts/commit.md").read_text()
         self.assertIn("Run `git diff --staged` and read its output.", prompt)
         self.assertIn("$ARGUMENTS", prompt)
@@ -68,6 +81,67 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.pi / "mcp.json").exists())
         self.assertFalse((self.home / ".codex").exists())
         self.assertFalse((self.home / ".serena").exists())
+
+    def test_retired_pi_and_poly_prompts_are_pruned_and_personal_ones_kept(self):
+        self.stub("poly")
+        self.setup("--only=pi,poly", "none")
+        for prompts in (self.pi / "prompts", self.poly / "prompts"):
+            self.assertIn(
+                "# agents-grimoire: generated from commands/commit.toml",
+                (prompts / "commit.md").read_text(),
+            )
+            (prompts / "retired.md").write_text(
+                "---\ndescription: \"Old\"\n"
+                "# agents-grimoire: generated from commands/retired.toml\n---\nOld prompt\n"
+            )
+            # The marker counts only inside the frontmatter.
+            (prompts / "mine.md").write_text(
+                "---\ndescription: \"Mine\"\n---\n"
+                "# agents-grimoire: generated from commands/retired.toml\n"
+            )
+        result = self.setup("--only=pi,poly", "none")
+        for prompts in (self.pi / "prompts", self.poly / "prompts"):
+            self.assertFalse((prompts / "retired.md").exists())
+            self.assertIn(f"pruned (retired command): {prompts / 'retired.md'}", result.stdout)
+            self.assertTrue((prompts / "mine.md").exists())
+            self.assertTrue((prompts / "commit.md").exists())
+
+    def test_poly_keeps_a_personal_prompt_and_pi_upgrades_an_unmarked_one(self):
+        # Earlier setups wrote Pi's prompts without the marker, so Pi still
+        # replaces an unmarked one. Setup never wrote into a Poly profile.
+        self.stub("poly")
+        mine = "---\ndescription: \"Mine\"\n---\nMy commit\n"
+        for prompts in (self.pi / "prompts", self.poly / "prompts"):
+            prompts.mkdir(parents=True)
+            (prompts / "commit.md").write_text(mine)
+        result = self.setup("--only=pi,poly", "none")
+        poly_commit = self.poly / "prompts/commit.md"
+        self.assertEqual(poly_commit.read_text(), mine)
+        self.assertIn(f"preserved existing {poly_commit}", result.stdout)
+        self.assertIn("# agents-grimoire: generated from commands/commit.toml",
+                      (self.pi / "prompts/commit.md").read_text())
+
+    def test_pi_in_the_poly_profile_keeps_a_personal_prompt(self):
+        # Poly's launcher points both variables at its profile.
+        profile = self.root / "poly profile"
+        self.env["PI_CODING_AGENT_DIR"] = str(profile)
+        self.env["PI_POLY_PROFILE"] = str(profile) + "/"
+        self.stub("poly")
+        self.stub("pi", 'echo "pi --help"')
+        mine = "---\ndescription: \"Mine\"\n---\nMy commit\n"
+        (profile / "prompts").mkdir(parents=True)
+        for only in ("--only=pi,poly", "--only=pi"):
+            (profile / "prompts/commit.md").write_text(mine)
+            self.setup(only, "none")
+            self.assertEqual((profile / "prompts/commit.md").read_text(), mine, only)
+
+    def test_directory_at_a_prompt_path_stops_setup(self):
+        commit = self.pi / "prompts/commit.md"
+        commit.mkdir(parents=True)
+        result = self.setup("--only=pi", "none", success=False)
+        self.assertIn(f"cannot write {commit}; it is a directory", result.stderr)
+        self.assertEqual(list(commit.iterdir()), [])
+        self.assertNotIn("Setup complete", result.stdout + result.stderr)
 
     def test_pi_soul_refresh_disconnect_and_personal_file_preservation(self):
         wrapper = self.pi / "AGENTS.md"
@@ -92,16 +166,20 @@ class SetupTests(unittest.TestCase):
 
     def test_pi_pruning_collisions_and_selection(self):
         self.setup("--only=pi", "none")
-        skill = self.pi / "skills/unslop"
+        shared = self.home / ".agents/skills"
+        skill = shared / "unslop"
         skill.unlink()
         skill.mkdir()
         (skill / "SKILL.md").write_text("Personal skill")
-        stale = self.pi / "skills/retired"
+        stale = shared / "retired"
         stale.symlink_to(PROJECT_ROOT / "skills/retired")
         self.stub("codex")
+        # Codex reads the shared folder too, so a run without Pi still prunes
+        # it, but leaves Pi's soul alone.
         self.setup("--skip=pi", "trace")
-        self.assertTrue(stale.is_symlink())
+        self.assertFalse(stale.is_symlink())
         self.assertNotIn("<!-- soul:", (self.pi / "AGENTS.md").read_text())
+        stale.symlink_to(PROJECT_ROOT / "skills/retired")
         result = self.setup("--only=pi", "none")
         self.assertFalse(stale.is_symlink())
         self.assertEqual((skill / "SKILL.md").read_text(), "Personal skill")
@@ -122,12 +200,11 @@ class SetupTests(unittest.TestCase):
         self.assertTrue((self.pi / "mcp.json").exists())
 
     def test_all_selected_clients_receive_serena(self):
-        for cli in ("codex", "claude", "gemini", "agy", "opencode"):
+        for cli in ("codex", "claude", "agy", "opencode"):
             self.stub(cli)
         self.setup("--with-serena", "none")
         paths = {
             ".claude.json": "mcpServers",
-            ".gemini/settings.json": "mcpServers",
             ".gemini/config/mcp_config.json": "mcpServers",
             ".config/opencode/opencode.json": "mcp",
             ".pi/agent/mcp.json": "mcpServers",
@@ -162,6 +239,91 @@ class SetupTests(unittest.TestCase):
         self.assertTrue((self.home / "my pi/AGENTS.md").exists())
         self.assertTrue((self.home / "my pi/mcp.json").exists())
 
+    def test_poly_profile_gets_the_pi_files_in_a_private_folder(self):
+        (self.bin / "pi").unlink()
+        self.stub("poly")
+        result = self.setup("--only=poly", "none")
+        wrapper = (self.poly / "AGENTS.md").read_text()
+        self.assertIn("managed Pi instructions", wrapper)
+        self.assertIn((PROJECT_ROOT / "instructions/authority.md").read_text(), wrapper)
+        self.assertIn("$ARGUMENTS", (self.poly / "prompts/commit.md").read_text())
+        self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.poly.parent.stat().st_mode & 0o777, 0o700)
+        self.assertTrue((self.home / ".agents/skills/unslop").is_symlink())
+        self.assertIn("Configuring Poly...", result.stdout)
+        self.assertFalse((self.home / ".pi").exists())
+
+    def test_poly_soul_row_waits_for_poly(self):
+        self.setup("faolan")
+        self.assertTrue((self.pi / "AGENTS.md").exists())
+        self.assertFalse((self.home / ".poly").exists())
+        result = self.setup("--only=poly", "none", success=False)
+        self.assertIn("none of the selected CLIs (poly)", result.stderr)
+        # Poly run from a checkout has a profile but no poly command.
+        self.poly.mkdir(parents=True)
+        self.setup("--only=poly", "faolan")
+        self.assertIn((PROJECT_ROOT / "souls/faolan.md").read_text(), (self.poly / "AGENTS.md").read_text())
+        self.setup("--only=poly", "disconnect")
+        self.assertFalse((self.poly / "AGENTS.md").exists())
+        self.assertIn("<!-- soul:", (self.pi / "AGENTS.md").read_text())
+
+    def test_poly_mcp_goes_to_the_named_profile_with_a_trust_hint(self):
+        profile = self.root / "work profile"
+        self.env["PI_POLY_PROFILE"] = str(profile)
+        self.env["PI_CODING_AGENT_DIR"] = str(self.root / "plain pi")
+        self.stub("poly")
+        # Poly pins its own Pi, so the standalone Pi's MCP check does not apply.
+        self.stub("pi", 'echo "pi --help"')
+        result = self.setup("--only=poly", "--with-serena", "none")
+        config = json.loads((profile / "mcp.json").read_text())
+        self.assertIn("serena", config["mcpServers"])
+        # Poly opens the default profile unless the command names this one.
+        escaped = str(profile).replace(" ", "\\ ")
+        hint = f"'PI_POLY_PROFILE={escaped} poly launch --trust-native-resources'"
+        self.assertIn(hint, result.stdout)
+        self.assertTrue((profile / "AGENTS.md").is_file())
+        self.assertFalse((self.root / "plain pi").exists())
+        self.assertFalse((self.home / ".poly").exists())
+
+    def test_poly_profile_with_a_tilde_is_one_folder_for_every_write(self):
+        # Poly does not expand the tilde, so the profile is relative to the
+        # working directory, and every setup write goes there.
+        self.env["PI_POLY_PROFILE"] = "~/work poly"
+        self.stub("poly")
+        self.stub("pi", 'echo "pi --help"')
+        self.setup("--only=poly", "--with-serena", "none", cwd=self.root)
+        profile = self.root / "~/work poly"
+        config = json.loads((profile / "mcp.json").read_text())
+        self.assertIn("serena", config["mcpServers"])
+        self.assertTrue((profile / "AGENTS.md").is_file())
+        self.assertFalse((self.home / "work poly").exists())
+
+    def test_poly_profile_resolves_dot_dot_from_the_path_text(self):
+        # Poly's path.resolve drops link/.. before following the link, so
+        # setup writes to work/profile, not to the folder beside the target.
+        work = self.root / "work"
+        (self.root / "other/child").mkdir(parents=True)
+        work.mkdir()
+        (work / "link").symlink_to(self.root / "other/child")
+        self.env["PI_POLY_PROFILE"] = "link/../profile"
+        self.stub("poly")
+        self.stub("pi", 'echo "pi --help"')
+        result = self.setup("--only=poly", "--with-serena", "none", cwd=work)
+        self.assertTrue((work / "profile/AGENTS.md").is_file())
+        config = json.loads((work / "profile/mcp.json").read_text())
+        self.assertIn("serena", config["mcpServers"])
+        self.assertFalse((self.root / "other/profile").exists())
+        hint = f"PI_POLY_PROFILE={work.resolve()}/profile poly launch"
+        self.assertIn(hint, result.stdout)
+
+    def test_poly_trust_hint_without_a_poly_command(self):
+        self.poly.mkdir(parents=True)
+        self.stub("pi", 'echo "pi --help"')
+        result = self.setup("--only=poly", "--with-serena", "none")
+        self.assertIn("start Poly once with --trust-native-resources", result.stdout)
+        self.assertNotIn("poly launch", result.stdout)
+        self.assertNotIn("PI_POLY_PROFILE=", result.stdout)
+
 
 class SerenaConfigTests(unittest.TestCase):
     def setUp(self):
@@ -169,7 +331,7 @@ class SerenaConfigTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.home = Path(self.temporary.name)
         self.env = dict(os.environ, HOME=str(self.home))
-        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"):
+        for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_POLY_PROFILE", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
 
     def install(self, cli, success=True, installed=False):

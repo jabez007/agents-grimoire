@@ -19,7 +19,6 @@ def config_path(cli):
             else home / ".claude.json"
         ),
         "codex": Path(os.environ.get("CODEX_HOME") or home / ".codex") / "config.toml",
-        "gemini": home / ".gemini/settings.json",
         "antigravity": home / ".gemini/config/mcp_config.json",
         "opencode": home / ".config/opencode/opencode.json",
         "pi": pi_home / "mcp.json",

@@ -97,6 +97,21 @@ class SetupTests(unittest.TestCase):
             self.assertTrue((prompts / "mine.md").exists())
             self.assertTrue((prompts / "commit.md").exists())
 
+    def test_poly_keeps_a_personal_prompt_and_pi_upgrades_an_unmarked_one(self):
+        # Earlier setups wrote Pi's prompts without the marker, so Pi still
+        # replaces an unmarked one. Setup never wrote into a Poly profile.
+        self.stub("poly")
+        mine = "---\ndescription: \"Mine\"\n---\nMy commit\n"
+        for prompts in (self.pi / "prompts", self.poly / "prompts"):
+            prompts.mkdir(parents=True)
+            (prompts / "commit.md").write_text(mine)
+        result = self.setup("--only=pi,poly", "none")
+        poly_commit = self.poly / "prompts/commit.md"
+        self.assertEqual(poly_commit.read_text(), mine)
+        self.assertIn(f"preserved existing {poly_commit}", result.stdout)
+        self.assertIn("# agents-grimoire: generated from commands/commit.toml",
+                      (self.pi / "prompts/commit.md").read_text())
+
     def test_pi_soul_refresh_disconnect_and_personal_file_preservation(self):
         wrapper = self.pi / "AGENTS.md"
         self.setup("--only=pi", "faolan")

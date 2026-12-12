@@ -560,9 +560,45 @@ test "$(cat "$LINKED_AGENTS/openai.yaml")" = 'my policy' || {
   echo "setup smoke test failed: setup wrote a command skill policy through a linked agents folder" >&2
   exit 1
 }
-grep -Fq "preserved existing $CODEX_COMMAND_SKILLS/commit; its agents folder is a link" \
+grep -Fq "preserved existing $CODEX_COMMAND_SKILLS/commit; it holds a link" \
   "$TEST_ROOT/command-skills-link.out"
 rm "$CODEX_COMMAND_SKILLS/commit/agents"
+# Setup does not write through a linked SKILL.md, policy file, or agent file
+# either. Each external copy differs from setup's output, so a write shows.
+EXTERNAL="$TEST_ROOT/external"
+mkdir -p "$EXTERNAL"
+{ cat "$COMMIT_SKILL"; echo 'my line'; } >"$EXTERNAL/SKILL.md"
+mv "$COMMIT_SKILL" "$TEST_ROOT/commit-SKILL.md"
+ln -s "$EXTERNAL/SKILL.md" "$COMMIT_SKILL"
+{ cat "$PROJECT_ROOT/agents/journeyman.md"; echo 'my line'; } >"$EXTERNAL/journeyman.md"
+mkdir -p "$FAKE_HOME/.claude/agents"
+rm -f "$FAKE_HOME/.claude/agents/journeyman.md"
+ln -s "$EXTERNAL/journeyman.md" "$FAKE_HOME/.claude/agents/journeyman.md"
+cp "$EXTERNAL/SKILL.md" "$EXTERNAL/journeyman.md" "$TEST_ROOT/"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex,claude none >"$TEST_ROOT/linked-files.out" 2>&1
+for external in SKILL.md journeyman.md; do
+  cmp -s "$EXTERNAL/$external" "$TEST_ROOT/$external" || {
+    echo "setup smoke test failed: setup wrote through a linked $external" >&2
+    exit 1
+  }
+done
+test -L "$COMMIT_SKILL" && test -L "$FAKE_HOME/.claude/agents/journeyman.md"
+grep -Fq "preserved existing $FAKE_HOME/.claude/agents/journeyman.md; it is a link" "$TEST_ROOT/linked-files.out"
+rm "$COMMIT_SKILL" "$FAKE_HOME/.claude/agents/journeyman.md"
+mv "$TEST_ROOT/commit-SKILL.md" "$COMMIT_SKILL"
+rm -rf "$CODEX_COMMAND_SKILLS/commit/agents"
+mkdir "$CODEX_COMMAND_SKILLS/commit/agents"
+echo 'my policy' >"$EXTERNAL/openai.yaml"
+ln -s "$EXTERNAL/openai.yaml" "$CODEX_COMMAND_SKILLS/commit/agents/openai.yaml"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex none >"$TEST_ROOT/linked-policy.out" 2>&1
+test "$(cat "$EXTERNAL/openai.yaml")" = 'my policy' || {
+  echo "setup smoke test failed: setup wrote through a linked openai.yaml" >&2
+  exit 1
+}
+grep -Fq "preserved existing $CODEX_COMMAND_SKILLS/commit; it holds a link" "$TEST_ROOT/linked-policy.out"
+rm "$CODEX_COMMAND_SKILLS/commit/agents/openai.yaml"
 test ! -e "$FAKE_HOME/.agents/skills/commit"
 test "$(cat "$AGY_COMMAND_SKILLS/commit/SKILL.md")" = 'personal commit skill'
 grep -Fq "preserved existing $AGY_COMMAND_SKILLS/commit" "$TEST_ROOT/command-skills.out"

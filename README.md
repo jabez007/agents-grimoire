@@ -345,7 +345,9 @@ Earlier versions wrote that file to `~/.gemini/GEMINI.md` for Antigravity and Ge
 CLI. Antigravity reads `~/.gemini/GEMINI.md` as well as its own file, so it would
 load the policies twice. When Antigravity is selected, setup removes a `GEMINI.md` it
 generated and keeps one you wrote. A run without a soul argument moves the soul that
-file recorded to the new file.
+file recorded to the new file. Setup removes the old file only once Antigravity's file
+is setup's and loads, or on disconnect. While your own `~/.gemini/config/AGENTS.md`
+is in the way, setup keeps `GEMINI.md` and warns.
 
 Antigravity has no per-prompt hook event. Setup writes a `PreInvocation` hook named
 `agents-grimoire-unslop` into `~/.gemini/config/hooks.json` and leaves every other
@@ -407,7 +409,12 @@ marker comment naming its source in `agents/` or `commands/`. Command skills for
 Codex and Antigravity have it in the body, and Codex agents on their first line as a
 TOML comment. The other agents and commands, and the Pi and Poly prompts, have it as
 a YAML comment inside the frontmatter, which the CLI doesn't send to the model.
-While the source exists, every run overwrites the file. Once the source is gone,
+While the source exists, every run overwrites the file. Setup writes a new file and
+renames it into place, so it never writes through a symlink. A symlink at one of
+these paths is yours, and setup leaves it and the file it points to. In a Poly
+profile, as for Antigravity agents and command skills, setup replaces only a file
+that has its marker. Earlier versions wrote the other files without one, so there
+setup also replaces a same-named file without it. Once the source is gone,
 setup removes a file that still has the marker and keeps files without it, so delete
 the marker line from a retired agent or command you want to keep. Agent files from
 before the marker existed are removed when their name and description match an agent

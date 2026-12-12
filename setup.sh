@@ -715,7 +715,8 @@ COMMAND_SKILL_POLICY=$'policy:\n  allow_implicit_invocation: false\n'
 command_skill_source() {
   local skill_dir="$1"
 
-  [ -d "$skill_dir" ] && [ ! -L "$skill_dir" ] && [ -f "$skill_dir/SKILL.md" ] || return 0
+  [ -d "$skill_dir" ] && [ ! -L "$skill_dir" ] && [ -f "$skill_dir/SKILL.md" ] &&
+    [ ! -L "$skill_dir/SKILL.md" ] || return 0
   # Setup writes the marker on the first line after the frontmatter, and the
   # frontmatter opens on line 1. The same text anywhere else is the user's.
   awk 'NR == 1 { if ($0 != "---") exit; next }
@@ -733,6 +734,22 @@ GENERATED_FILE_MARKER='# agents-grimoire: generated from'
 
 # Print the source path named by a generated file's marker, or nothing when
 # setup did not generate the file.
+# Write stdin to a generated file. The new text goes to a temporary file that
+# is renamed over the target, so setup never writes through a symlink. A
+# symlink at the target is the user's, and setup leaves it and its target.
+write_generated_file() {
+  local target="$1" tmp
+
+  if [ -L "$target" ]; then
+    cat >/dev/null
+    echo "    preserved existing $target; it is a link"
+    return 0
+  fi
+  tmp="$(dirname "$target")/.$(basename "$target").$$.tmp"
+  rm -f "$tmp"
+  (set -C && cat >"$tmp")
+  mv "$tmp" "$target"
+}
 generated_file_source() {
   local file="$1"
 
@@ -790,9 +807,10 @@ install_command_skills() {
       echo "    preserved existing $skill_dir"
       continue
     fi
-    # A linked agents folder is the user's, so setup writes nothing through it.
-    if [ -L "$skill_dir/agents" ]; then
-      echo "    preserved existing $skill_dir; its agents folder is a link"
+    # A linked agents folder or policy file is the user's, so setup writes
+    # nothing through it.
+    if [ -L "$skill_dir/agents" ] || [ -L "$skill_dir/agents/openai.yaml" ]; then
+      echo "    preserved existing $skill_dir; it holds a link"
       continue
     fi
     desc=$(extract_toml_string "$cmd_file" description)
@@ -805,9 +823,9 @@ install_command_skills() {
       command_prompt_for_model "$cmd_file" |
         sed -e 's/^{{args}}$/Follow any instructions the user gave with this request./' \
           -e "s/{{args}}/the user's instructions/g"
-    } >"$skill_dir/SKILL.md"
+    } | write_generated_file "$skill_dir/SKILL.md"
     # Codex reads this policy; Antigravity reads disable-model-invocation.
-    printf '%s' "$COMMAND_SKILL_POLICY" >"$skill_dir/agents/openai.yaml"
+    printf '%s' "$COMMAND_SKILL_POLICY" | write_generated_file "$skill_dir/agents/openai.yaml"
     LINKED_ANY=true
   done
 
@@ -818,7 +836,7 @@ install_command_skills() {
     source=$(command_skill_source "$skill_dir")
     [ -n "$source" ] && [ ! -f "$COMMANDS_DIR/$source" ] || continue
     rm -f "$skill_dir/SKILL.md"
-    if [ ! -L "$skill_dir/agents" ] &&
+    if [ ! -L "$skill_dir/agents" ] && [ ! -L "$skill_dir/agents/openai.yaml" ] &&
       [ "$(cat "$skill_dir/agents/openai.yaml" 2>/dev/null)" = "${COMMAND_SKILL_POLICY%$'\n'}" ]; then
       rm -f "$skill_dir/agents/openai.yaml"
     fi
@@ -2025,7 +2043,7 @@ if cli_enabled codex && command -v codex &>/dev/null; then
         escaped_desc=$(printf '%s' "$agent_desc" | escape_toml_basic_string)
         escaped_prompt=$(printf '%s\n' "$agent_prompt" | escape_toml_basic_string)
 
-        cat >"$HOME/.codex/agents/$agent_basename.toml" <<EOF
+        write_generated_file "$HOME/.codex/agents/$agent_basename.toml" <<EOF
 $GENERATED_FILE_MARKER agents/$agent_basename.md
 name = "$escaped_name"
 description = "$escaped_desc"
@@ -2108,7 +2126,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
           fi
           echo "---"
           printf '%s\n' "$agent_prompt"
-        } >"$HOME/.claude/agents/$agent_basename.md"
+        } | write_generated_file "$HOME/.claude/agents/$agent_basename.md"
         LINKED_ANY=true
       fi
     done
@@ -2172,7 +2190,7 @@ if cli_enabled claude && command -v claude &>/dev/null; then
           fi
           echo "---"
           printf '%s\n' "$cmd_prompt"
-        } >"$HOME/.claude/commands/$cmd_basename.md"
+        } | write_generated_file "$HOME/.claude/commands/$cmd_basename.md"
         LINKED_ANY=true
       fi
     done
@@ -2247,7 +2265,7 @@ if cli_enabled antigravity && command -v agy &>/dev/null; then
           fi
           echo "---"
           printf '%s\n' "$agent_prompt"
-        } >"$agy_agent"
+        } | write_generated_file "$agy_agent"
         LINKED_ANY=true
       fi
     done
@@ -2312,7 +2330,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
           fi
           echo "---"
           printf '%s\n' "$agent_prompt"
-        } >"$OPENCODE_HOME/agents/$agent_basename.md"
+        } | write_generated_file "$OPENCODE_HOME/agents/$agent_basename.md"
         LINKED_ANY=true
       fi
     done
@@ -2331,7 +2349,7 @@ if cli_enabled opencode && command -v opencode &>/dev/null; then
         escaped_cmd_desc=$(printf '%s' "$cmd_desc" | escape_yaml_double_quoted)
         cmd_prompt=$(extract_command_prompt "$cmd_file" | convert_command_placeholders)
 
-        cat >"$OPENCODE_HOME/commands/$cmd_basename.md" <<EOF
+        write_generated_file "$OPENCODE_HOME/commands/$cmd_basename.md" <<EOF
 ---
 description: "$escaped_cmd_desc"
 $GENERATED_FILE_MARKER commands/$cmd_basename.toml
@@ -2347,10 +2365,12 @@ fi
 
 # 5.5 Pi coding agent, standalone and inside Pi Poly Agent
 # Configure one Pi agent folder. Pi reads skills from the shared folder, linked
-# above, whatever its agent folder is.
+# above, whatever its agent folder is. Setup replaces a prompt only if it
+# carries setup's marker. Earlier setups wrote Pi's prompts without one, so with
+# adopt_unmarked=true an unmarked prompt of the same name is setup's too.
 configure_pi_agent_home() {
-  local label="$1" agent_home="$2"
-  local cmd_file cmd_basename cmd_desc escaped_cmd_desc cmd_prompt
+  local label="$1" agent_home="$2" adopt_unmarked="$3"
+  local cmd_file cmd_basename cmd_desc escaped_cmd_desc cmd_prompt prompt_file
 
   echo "Configuring $label..."
   if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
@@ -2366,6 +2386,12 @@ configure_pi_agent_home() {
   for cmd_file in "$COMMANDS_DIR"/*.toml; do
     [ -f "$cmd_file" ] || continue
     cmd_basename=$(basename "$cmd_file" .toml)
+    prompt_file="$agent_home/prompts/$cmd_basename.md"
+    if [ "$adopt_unmarked" = false ] && [ -f "$prompt_file" ] && [ ! -L "$prompt_file" ] &&
+      [ -z "$(generated_file_source "$prompt_file")" ]; then
+      echo "    preserved existing $prompt_file"
+      continue
+    fi
     cmd_desc=$(extract_toml_string "$cmd_file" description)
     escaped_cmd_desc=$(printf '%s' "${cmd_desc:-Custom command}" | escape_yaml_double_quoted)
     # The single-quoted $ARGUMENTS is literal output.
@@ -2375,7 +2401,7 @@ configure_pi_agent_home() {
       printf '%s\n' '---' "description: \"$escaped_cmd_desc\"" \
         "$GENERATED_FILE_MARKER commands/$cmd_basename.toml" '---'
       printf '%s\n' "$cmd_prompt"
-    } >"$agent_home/prompts/$cmd_basename.md"
+    } | write_generated_file "$prompt_file"
     LINKED_ANY=true
   done
   prune_retired_generated_files "$agent_home/prompts" commands .md
@@ -2383,11 +2409,11 @@ configure_pi_agent_home() {
 }
 
 if cli_enabled pi && client_present pi; then
-  configure_pi_agent_home Pi "$PI_AGENT_HOME"
+  configure_pi_agent_home Pi "$PI_AGENT_HOME" true
 fi
 if cli_enabled poly && client_present poly; then
   make_poly_profile
-  configure_pi_agent_home Poly "$POLY_PROFILE"
+  configure_pi_agent_home Poly "$POLY_PROFILE" false
 fi
 
 # Register stdio commands without starting servers or indexing this checkout.

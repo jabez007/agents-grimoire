@@ -119,12 +119,37 @@ client_present() {
   esac
 }
 
+# Poly refuses a profile with a link anywhere in its path. It resolves the home
+# folder before building the default profile, so links at or above $HOME are
+# allowed there.
+poly_profile_has_link() {
+  local path="$POLY_PROFILE" stop=/
+
+  [ -n "${PI_POLY_PROFILE:-}" ] || stop="$(lexical_path "$HOME")"
+  while [ "$path" != / ] && [ "$path" != "$stop" ]; do
+    [ ! -L "$path" ] || return 0
+    path="${path%/*}"
+    path="${path:-/}"
+  done
+  return 1
+}
+
 # The profile holds Poly's credentials, and Poly creates it private to the
 # user. Setup does the same when it gets there first. An earlier setup could
 # leave it open, so setup also closes a profile that grants group or other
 # access. The folder above it holds no credentials and keeps the user's mode.
+# A linked profile is a folder Poly will not use, so its mode stays.
+POLY_LINK_WARNED=false
 make_poly_profile() {
   (umask 077 && mkdir -p "$POLY_PROFILE")
+  if poly_profile_has_link; then
+    if [ "$POLY_LINK_WARNED" = false ]; then
+      echo "Warning: the Poly profile path contains a link, which Poly refuses: $POLY_PROFILE" >&2
+      echo "  Setup left its permissions alone. Point PI_POLY_PROFILE at the real folder." >&2
+      POLY_LINK_WARNED=true
+    fi
+    return 0
+  fi
   # Characters 5-10 of ls -l are the group and other permissions. find -perm
   # and stat take different arguments on macOS. One path, so no name parsing.
   # shellcheck disable=SC2012

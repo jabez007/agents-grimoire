@@ -281,6 +281,43 @@ class SetupTests(unittest.TestCase):
         again = self.setup("--only=poly", "none")
         self.assertNotIn("made the Poly profile private", again.stdout)
 
+    def test_a_linked_poly_profile_keeps_the_target_mode(self):
+        # Poly refuses a profile with a link anywhere in its path, so the
+        # target is some other folder, and setup must not change its mode.
+        self.stub("poly")
+        shared = self.root / "shared"
+        (shared / "agent").mkdir(parents=True)
+        self.poly.parent.mkdir()
+        cases = {
+            "profile": (self.poly, shared / "agent"),
+            "parent": (self.root / "linked/agent", shared),
+        }
+        for case, (link, target) in cases.items():
+            link.parent.mkdir(exist_ok=True)
+            link.symlink_to(target)
+            if case == "parent":
+                self.env["PI_POLY_PROFILE"] = str(self.root / "linked" / "agent")
+            shared.chmod(0o755)
+            (shared / "agent").chmod(0o755)
+            result = self.setup("--only=poly", "none")
+            self.assertEqual((shared / "agent").stat().st_mode & 0o777, 0o755, case)
+            self.assertNotIn("made the Poly profile private", result.stdout, case)
+            warnings = result.stderr.count("contains a link, which Poly refuses")
+            self.assertEqual(warnings, 1, case)
+            link.unlink()
+
+    def test_a_linked_home_still_gets_a_private_poly_profile(self):
+        # Poly resolves the home folder before it checks the default profile.
+        self.stub("poly")
+        self.poly.mkdir(parents=True)
+        self.poly.chmod(0o755)
+        linked_home = self.root / "linked-home"
+        linked_home.symlink_to(self.home)
+        self.env["HOME"] = str(linked_home)
+        result = self.setup("--only=poly", "none")
+        self.assertEqual(self.poly.stat().st_mode & 0o777, 0o700)
+        self.assertNotIn("Poly refuses", result.stderr)
+
     def test_poly_soul_row_waits_for_poly(self):
         self.setup("faolan")
         self.assertTrue((self.pi / "AGENTS.md").exists())

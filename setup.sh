@@ -357,8 +357,18 @@ refresh_copy_wrapper() {
 # a run that selects no soul, carry its soul over to an Antigravity wrapper
 # that setup may still claim. A soul activation or disconnect handles the
 # Antigravity wrapper itself.
+LEGACY_GEMINI_WRAPPER="$HOME/.gemini/GEMINI.md"
+has_legacy_gemini_wrapper() {
+  is_project_copy_wrapper "$LEGACY_GEMINI_WRAPPER" "$GEMINI_WRAPPER_MARKER" ||
+    is_project_soul_link "$LEGACY_GEMINI_WRAPPER"
+}
+
+# Runs after the soul step, so an activation has written Antigravity's wrapper
+# by then. The legacy file goes once that wrapper is setup's, or on
+# disconnect. While the user's own AGENTS.md blocks the wrapper, GEMINI.md
+# stays, so the soul keeps loading and a later run can still carry it over.
 migrate_gemini_wrapper() {
-  local legacy_path="$HOME/.gemini/GEMINI.md"
+  local legacy_path="$LEGACY_GEMINI_WRAPPER"
   local wrapper_path="$HOME/.gemini/config/AGENTS.md"
   local legacy_soul
 
@@ -370,12 +380,21 @@ migrate_gemini_wrapper() {
     return 0
   fi
 
-  if [ "$SOUL_ACTION" = none ] && [ "$SOUL_REQUESTED_DISCONNECT" = false ] &&
-    is_adoptable_instructions_path "$wrapper_path"; then
+  if [ "$SOUL_REQUESTED_DISCONNECT" = true ]; then
+    rm -v "$legacy_path"
+    return 0
+  fi
+  if [ "$SOUL_ACTION" = none ] && is_adoptable_instructions_path "$wrapper_path"; then
     [ -z "$legacy_soul" ] || [ -f "$legacy_soul" ] || legacy_soul=""
     write_copy_wrapper "$wrapper_path" "$ANTIGRAVITY_WRAPPER_MARKER" "$legacy_soul"
   fi
-  rm -v "$legacy_path"
+  if is_project_copy_wrapper "$wrapper_path" "$ANTIGRAVITY_WRAPPER_MARKER" ||
+    is_project_soul_link "$wrapper_path"; then
+    rm -v "$legacy_path"
+  else
+    echo "Warning: keeping $legacy_path; $wrapper_path holds your own instructions." >&2
+    echo "  Move that file aside and rerun setup to move the soul to Antigravity's file." >&2
+  fi
 }
 
 # Both of these filter on soul_row_enabled, like the linking does: under
@@ -386,6 +405,10 @@ migrate_gemini_wrapper() {
 has_project_soul_links() {
   local i
 
+  # Disconnect also removes the GEMINI.md an earlier setup wrote.
+  if soul_row_enabled antigravity && has_legacy_gemini_wrapper; then
+    return 0
+  fi
   for i in "${!SOUL_TARGETS[@]}"; do
     soul_row_enabled "${SOUL_CLIS[i]}" || continue
     if is_project_soul_config "$i"; then
@@ -1313,6 +1336,15 @@ if cli_enabled claude && command -v claude &>/dev/null; then
   fi
 fi
 
+# Antigravity's prompt hook is a Python script, installed by one. Check before
+# the first write, as for Claude.
+if cli_enabled antigravity && command -v agy &>/dev/null; then
+  if ! command -v python3 &>/dev/null || ! python3 -c '' &>/dev/null; then
+    echo "Error: Antigravity setup requires python3 to install and run the prompt hook." >&2
+    exit 1
+  fi
+fi
+
 if cli_enabled codex && command -v codex &>/dev/null; then
   if ! command -v python3 &>/dev/null || ! python3 -c 'import tomllib' &>/dev/null; then
     echo "Error: Codex setup requires Python 3.11 or newer to configure permission defaults." >&2
@@ -1828,9 +1860,6 @@ if [ "$INSTALL_TOKENECONOMIZER" = true ]; then
 fi
 
 # --- 4. Apply Personality ---
-if soul_row_enabled antigravity; then
-  migrate_gemini_wrapper
-fi
 
 # Install the selected soul into one row of the SOUL_* tables, honouring
 # --only/--skip. Takes the row index. Claude gets an import wrapper so its
@@ -1922,6 +1951,9 @@ elif [ "$SOUL_REQUESTED_DISCONNECT" = false ]; then
     is_project_soul_link "$SHARED_WRAPPER_PATH"; then
     refresh_copy_wrapper "shared AGENTS.md" "$SHARED_WRAPPER_PATH" "$SHARED_WRAPPER_MARKER"
   fi
+fi
+if soul_row_enabled antigravity; then
+  migrate_gemini_wrapper
 fi
 
 # --- 5. Configure CLIs ---

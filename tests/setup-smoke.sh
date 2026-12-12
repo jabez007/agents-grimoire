@@ -361,6 +361,65 @@ test "$(readlink "$PI_SHARED_HOME/.agents/skills/tdd")" = "$PROJECT_ROOT/skills/
   exit 1
 }
 
+# Earlier setups wrote a managed ~/.gemini/GEMINI.md. Setup removes it once
+# Antigravity's own wrapper is setup's, and keeps it while the user's own
+# AGENTS.md blocks that wrapper, so the soul keeps loading.
+LEGACY_HOME="$TEST_ROOT/home-legacy-gemini"
+plant_legacy_gemini() {
+  mkdir -p "$LEGACY_HOME/.gemini/config"
+  printf '%s\n' '<!-- agents-grimoire: managed Gemini instructions -->' \
+    "<!-- soul: $PROJECT_ROOT/souls/kernel.md -->" 'Old soul' >"$LEGACY_HOME/.gemini/GEMINI.md"
+}
+run_legacy_setup() {
+  HOME="$LEGACY_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+    "$PROJECT_ROOT/setup.sh" --only=agy "$@" >"$TEST_ROOT/legacy-gemini.out" 2>&1
+}
+plant_legacy_gemini
+echo 'my own rules' >"$LEGACY_HOME/.gemini/config/AGENTS.md"
+for soul_choice in none kernel; do
+  run_legacy_setup "$soul_choice"
+  test -f "$LEGACY_HOME/.gemini/GEMINI.md" || {
+    echo "setup smoke test failed: '$soul_choice' removed GEMINI.md while a personal AGENTS.md blocked it" >&2
+    exit 1
+  }
+  test "$(cat "$LEGACY_HOME/.gemini/config/AGENTS.md")" = 'my own rules'
+  grep -Fq "keeping $LEGACY_HOME/.gemini/GEMINI.md" "$TEST_ROOT/legacy-gemini.out"
+done
+rm "$LEGACY_HOME/.gemini/config/AGENTS.md"
+run_legacy_setup none
+test ! -e "$LEGACY_HOME/.gemini/GEMINI.md"
+grep -Fqx "<!-- soul: $PROJECT_ROOT/souls/kernel.md -->" "$LEGACY_HOME/.gemini/config/AGENTS.md"
+# A legacy file alone is enough for the disconnect menu.
+rm "$LEGACY_HOME/.gemini/config/AGENTS.md"
+plant_legacy_gemini
+run_legacy_setup disconnect
+test ! -e "$LEGACY_HOME/.gemini/GEMINI.md" || {
+  echo "setup smoke test failed: disconnect left a legacy GEMINI.md" >&2
+  exit 1
+}
+if grep -Fq 'No project soul links are currently connected.' "$TEST_ROOT/legacy-gemini.out"; then
+  echo "setup smoke test failed: disconnect did not see the legacy GEMINI.md" >&2
+  exit 1
+fi
+
+# Without python3, an agy run stops before it writes anything.
+NO_PY_HOME="$TEST_ROOT/home-no-python"
+mkdir -p "$NO_PY_HOME" "$TEST_ROOT/no-py-bin"
+ln -s /bin/true "$TEST_ROOT/no-py-bin/agy"
+for tool in bash git sed awk grep head cat mkdir dirname basename readlink ln rm mv cmp mktemp find sort tr wc; do
+  tool_path="$(command -v "$tool")" && ln -sf "$tool_path" "$TEST_ROOT/no-py-bin/$tool"
+done
+if HOME="$NO_PY_HOME" PATH="$TEST_ROOT/no-py-bin" "$PROJECT_ROOT/setup.sh" --only=agy none \
+  >"$TEST_ROOT/no-python.out" 2>&1; then
+  echo "setup smoke test failed: agy setup succeeded without python3" >&2
+  exit 1
+fi
+grep -Fq 'Antigravity setup requires python3' "$TEST_ROOT/no-python.out"
+test -z "$(find "$NO_PY_HOME" -mindepth 1 -print -quit)" || {
+  echo "setup smoke test failed: agy setup wrote files before its python3 check" >&2
+  exit 1
+}
+
 # agy before 1.5.16 reads only ~/.gemini/antigravity-cli/skills, so it keeps
 # its links there and gets new ones.
 OLD_AGY_HOME="$TEST_ROOT/home-old-agy"

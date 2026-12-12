@@ -292,7 +292,8 @@ with a separate agent folder, its profile. Setup configures that profile as the
 ```
 
 The profile is `PI_POLY_PROFILE`, or `~/.poly/agent` when the variable is unset,
-the same choice Poly makes. Setup treats Poly as installed when `poly` is in `PATH`
+the same choice Poly makes. Like Poly, setup does not expand a tilde in the
+variable, and it reads a relative path from the folder you run setup in. Setup treats Poly as installed when `poly` is in `PATH`
 or the profile folder exists, which covers Poly run from a checkout. A soul
 activation writes Poly's `AGENTS.md` only then, so machines without Poly get no
 `~/.poly` folder. When setup creates the profile, only your user can read it, as
@@ -300,7 +301,8 @@ when Poly creates it.
 
 Optional MCP servers go into the profile's `mcp.json`. Poly refuses to start with
 an `mcp.json` it hasn't been told to trust, so review the file and run
-`poly launch --trust-native-resources` once. Setup skips Pi's MCP version check for
+`poly launch --trust-native-resources` once. Without a `poly` command, start Poly
+once with `--trust-native-resources` however you usually launch it. Setup skips Pi's MCP version check for
 Poly, because Poly pins its own Pi.
 
 ### OpenCode

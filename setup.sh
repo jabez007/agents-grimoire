@@ -83,6 +83,12 @@ esac
 # Setup picks it the way Poly does, PI_POLY_PROFILE and then ~/.poly/agent, and
 # like Poly it does not expand a tilde in the variable.
 POLY_PROFILE="${PI_POLY_PROFILE:-$HOME/.poly/agent}"
+# The Pi helpers expand a leading tilde, so pass them an absolute path that
+# names the folder setup writes to.
+case "$POLY_PROFILE" in
+  /*) ;;
+  *) POLY_PROFILE="$PWD/$POLY_PROFILE" ;;
+esac
 
 # Succeed when a CLI is installed. Poly also counts when its profile exists,
 # because Poly run from a checkout has no poly command on PATH.
@@ -2379,7 +2385,12 @@ configure_optional_mcp() {
     make_poly_profile
     echo "  Poly profile $POLY_PROFILE:"
     PI_CODING_AGENT_DIR="$POLY_PROFILE" configure_optional_mcp pi
-    echo "  Poly: review $POLY_PROFILE/mcp.json, then run 'poly launch --trust-native-resources' once."
+    if command -v poly &>/dev/null; then
+      echo "  Poly: review $POLY_PROFILE/mcp.json, then run 'poly launch --trust-native-resources' once."
+    else
+      # Poly run from a checkout has no poly command.
+      echo "  Poly: review $POLY_PROFILE/mcp.json, then start Poly once with --trust-native-resources."
+    fi
     return 0
   fi
   if [ "$WITH_SERENA" = true ]; then

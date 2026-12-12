@@ -43,9 +43,10 @@ class SetupTests(unittest.TestCase):
         path.write_text("#!/bin/sh\n" + body + "\n")
         path.chmod(0o755)
 
-    def setup(self, *args, success=True):
+    def setup(self, *args, success=True, cwd=None):
         result = subprocess.run(
-            [str(SETUP), *args], env=self.env, input="", capture_output=True, text=True
+            [str(SETUP), *args],
+            env=self.env, input="", capture_output=True, text=True, cwd=cwd,
         )
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result
@@ -234,6 +235,26 @@ class SetupTests(unittest.TestCase):
         self.assertTrue((profile / "AGENTS.md").is_file())
         self.assertFalse((self.root / "plain pi").exists())
         self.assertFalse((self.home / ".poly").exists())
+
+    def test_poly_profile_with_a_tilde_is_one_folder_for_every_write(self):
+        # Poly does not expand the tilde, so the profile is relative to the
+        # working directory, and every setup write goes there.
+        self.env["PI_POLY_PROFILE"] = "~/work poly"
+        self.stub("poly")
+        self.stub("pi", 'echo "pi --help"')
+        self.setup("--only=poly", "--with-serena", "none", cwd=self.root)
+        profile = self.root / "~/work poly"
+        config = json.loads((profile / "mcp.json").read_text())
+        self.assertIn("serena", config["mcpServers"])
+        self.assertTrue((profile / "AGENTS.md").is_file())
+        self.assertFalse((self.home / "work poly").exists())
+
+    def test_poly_trust_hint_without_a_poly_command(self):
+        self.poly.mkdir(parents=True)
+        self.stub("pi", 'echo "pi --help"')
+        result = self.setup("--only=poly", "--with-serena", "none")
+        self.assertIn("start Poly once with --trust-native-resources", result.stdout)
+        self.assertNotIn("poly launch", result.stdout)
 
 
 class SerenaConfigTests(unittest.TestCase):

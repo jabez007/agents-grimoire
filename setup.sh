@@ -555,6 +555,13 @@ RETIRED_AGENTS=(
   "portability-architect|Expert in cloud-agnostic infrastructure using Docker, Kubernetes, and Terraform. Specializes in avoiding vendor lock-in and ensuring system portability."
 )
 
+# Setup never links an agents folder, so a linked one is the user's, perhaps
+# another checkout's agents/. A folder that is this checkout's agents/, reached
+# through a link above it, holds the sources. Cleanup deletes only elsewhere.
+agent_dir_is_setup_owned() {
+  [ ! -L "$1" ] && [ "$(physical_dir "$1")" != "$(physical_dir "$PROJECT_ROOT/agents")" ]
+}
+
 # Remove retired agents that setup generated into one CLI's agent directory.
 # $2 is the path after the agent name: '.md', '.toml', or '/agent.json' for
 # Antigravity's per-agent directories. No retired description contains a
@@ -572,7 +579,11 @@ prune_retired_agents() {
 
     [ -f "$path" ] && [ ! -L "$path" ] || continue
     grep -Fq -- "$description" "$path" || continue
-    rm -f "$path" && echo "    pruned (retired agent): $path"
+    if agent_dir_is_setup_owned "$dir"; then
+      rm -f "$path" && echo "    pruned (retired agent): $path"
+    else
+      echo "    kept (retired agent in a linked folder): $path"
+    fi
   done
 
   return 0
@@ -599,14 +610,11 @@ is_agent_manifest_copy() {
 # Earlier runs copied the manifests into ~/.gemini/agents for Gemini CLI.
 # Antigravity reads that directory too and refuses to start an agent whose
 # tools it does not know, so remove the copies setup can prove are its own.
-# Setup never made a link there, so a linked folder is the user's. A folder
-# that is this checkout's agents/, reached through a link above it, holds the
-# sources, and every manifest would match itself.
+# In a folder that is not setup's, each manifest could be matching itself.
 prune_agent_copies() {
   local dir="$1" copy
 
-  [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
-  [ "$(physical_dir "$dir")" != "$(physical_dir "$PROJECT_ROOT/agents")" ] || return 0
+  [ -d "$dir" ] && agent_dir_is_setup_owned "$dir" || return 0
   for copy in "$dir"/*.md; do
     [ -f "$copy" ] && [ ! -L "$copy" ] || continue
     if is_agent_manifest_copy "$copy" "$(basename "$copy")"; then

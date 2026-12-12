@@ -426,7 +426,8 @@ setup also replaces a same-named file without it. Once the source is gone,
 setup removes a file that still has the marker and keeps files without it, so delete
 the marker line from a retired agent or command you want to keep. Agent files from
 before the marker existed are removed when their name and description match an agent
-this repository retired.
+this repository retired. Setup never links an agents folder, so when one is a link,
+it lists such a file as kept and leaves it for you to delete.
 
 Earlier versions copied the agent manifests into `~/.gemini/agents` for Gemini CLI.
 Antigravity reads that directory too, and it won't start an agent whose manifest names
@@ -434,7 +435,7 @@ a tool it doesn't know, which every Gemini manifest did. Setup no longer install
 agents there. An Antigravity run deletes each file there that matches a committed
 version of its manifest byte for byte, or a retired agent's, and keeps files you
 edited. When `~/.gemini/agents` is a link, or leads to this checkout's `agents`
-folder through a link, setup leaves every manifest copy there in place.
+folder through a link, setup deletes nothing there.
 
 Setup no longer configures Gemini CLI, and `--only` and `--skip` reject the name.
 Earlier runs linked skills into `~/.gemini/skills/` and commands into

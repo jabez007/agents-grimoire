@@ -798,6 +798,24 @@ test ! -e "$RETIRED_AGY_AGENT"
 grep -Fqx 'description: My own API agent.' "$USER_AGENT"
 rm -f "$USER_AGENT"
 
+# Setup never links an agents folder, so a linked one is the user's, perhaps
+# another checkout's agents/. Setup names a retired agent it finds there and
+# leaves the file.
+LINKED_AGENTS_HOME="$TEST_ROOT/linked-agents-home"
+LINKED_AGENTS="$TEST_ROOT/dotfiles/agents"
+mkdir -p "$LINKED_AGENTS_HOME/.claude" "$LINKED_AGENTS"
+ln -s "$LINKED_AGENTS" "$LINKED_AGENTS_HOME/.claude/agents"
+printf '%s\n' '---' 'name: "chaos-specialist"' "description: \"$RETIRED_DESCRIPTION\"" '---' \
+  >"$LINKED_AGENTS/chaos-specialist.md"
+HOME="$LINKED_AGENTS_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=claude none >"$TEST_ROOT/linked-agents.out" 2>&1
+test -f "$LINKED_AGENTS/chaos-specialist.md" || {
+  echo "setup smoke test failed: retired agent pruned from a linked folder" >&2
+  exit 1
+}
+grep -Fq "kept (retired agent in a linked folder): $LINKED_AGENTS_HOME/.claude/agents/chaos-specialist.md" \
+  "$TEST_ROOT/linked-agents.out"
+
 # Every agent deleted from agents/ needs a RETIRED_AGENTS entry, or its
 # generated copies outlive it. The personalities that moved to souls/ had no
 # description and were never installed as agents, so they need none.

@@ -402,11 +402,19 @@ if grep -Fq 'No project soul links are currently connected.' "$TEST_ROOT/legacy-
   exit 1
 fi
 # The menu's disconnect choice removes it too. 'script' gives setup a terminal.
+# util-linux script takes the command as one -c string. BSD and macOS script
+# take it after the transcript file, and have no --version.
+run_in_terminal() {
+  if script --version >/dev/null 2>&1; then
+    script -qec "$(printf '%q ' "$@")" /dev/null
+  else
+    script -q /dev/null "$@"
+  fi
+}
 plant_legacy_gemini
 souls_count=$(find "$PROJECT_ROOT/souls" -maxdepth 1 -name '*.md' | wc -l)
 printf '%s\n' "$((souls_count + 2))" | HOME="$LEGACY_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
-  script -qec "$(printf '%q ' "$PROJECT_ROOT/setup.sh" --only=agy)" /dev/null \
-  >"$TEST_ROOT/legacy-gemini-menu.out" 2>&1
+  run_in_terminal "$PROJECT_ROOT/setup.sh" --only=agy >"$TEST_ROOT/legacy-gemini-menu.out" 2>&1
 grep -Fq 'Disconnect project soul links' "$TEST_ROOT/legacy-gemini-menu.out"
 test ! -e "$LEGACY_HOME/.gemini/GEMINI.md" || {
   echo "setup smoke test failed: the menu's disconnect left a legacy GEMINI.md" >&2

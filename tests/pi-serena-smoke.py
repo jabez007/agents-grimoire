@@ -14,6 +14,8 @@ import unittest
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SETUP = PROJECT_ROOT / "setup.sh"
 INSTALLER = PROJECT_ROOT / "mcp/install-serena.py"
+# Setup detects these CLIs on PATH, so the fixture hides the host's copies.
+HARNESSES = ("agy", "claude", "codex", "opencode", "pi", "poly")
 
 
 class SetupTests(unittest.TestCase):
@@ -25,7 +27,14 @@ class SetupTests(unittest.TestCase):
         self.bin = self.root / "bin"
         self.home.mkdir()
         self.bin.mkdir()
-        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin")
+        system = self.root / "system"
+        system.mkdir()
+        for folder in ("/usr/bin", "/bin"):
+            for tool in Path(folder).iterdir():
+                link = system / tool.name
+                if tool.name not in HARNESSES and not link.is_symlink():
+                    link.symlink_to(tool)
+        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:{system}")
         for name in ("CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_POLY_PROFILE", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
         # Setup's python3 must be 3.11+, like the one running this test. The

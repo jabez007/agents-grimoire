@@ -597,7 +597,7 @@ RETIRED_AGENTS=(
 # folder is the user's, perhaps another checkout. A folder in this checkout
 # holds the sources. Cleanup deletes only in the folders left. A link at or
 # above the home folder moves the whole home, so it does not count.
-agent_dir_is_setup_owned() {
+folder_is_setup_owned() {
   local physical
 
   ! path_has_link_below "$(lexical_path "$1")" "$(lexical_path "$HOME")" || return 1
@@ -624,7 +624,7 @@ prune_retired_agents() {
 
     [ -f "$path" ] && [ ! -L "$path" ] || continue
     grep -Fq -- "$description" "$path" || continue
-    if agent_dir_is_setup_owned "$dir"; then
+    if folder_is_setup_owned "$dir"; then
       rm -f "$path" && echo "    pruned (retired agent): $path"
     else
       echo "    kept (retired agent in a linked folder): $path"
@@ -659,7 +659,7 @@ is_agent_manifest_copy() {
 prune_agent_copies() {
   local dir="$1" copy
 
-  [ -d "$dir" ] && agent_dir_is_setup_owned "$dir" || return 0
+  [ -d "$dir" ] && folder_is_setup_owned "$dir" || return 0
   for copy in "$dir"/*.md; do
     [ -f "$copy" ] && [ ! -L "$copy" ] || continue
     if is_agent_manifest_copy "$copy" "$(basename "$copy")"; then
@@ -888,7 +888,9 @@ generated_file_source() {
 }
 
 # Remove the generated files in a folder whose source is gone. $2 is the
-# source folder, commands or agents, and $3 the generated files' suffix.
+# source folder, commands or agents, and $3 the generated files' suffix. In a
+# folder setup does not own, the file may come from another checkout, so it
+# stays.
 prune_retired_generated_files() {
   local dir="$1" kind="$2" suffix="$3" file source
 
@@ -899,7 +901,11 @@ prune_retired_generated_files() {
     *) continue ;;
     esac
     [ ! -f "$PROJECT_ROOT/$source" ] || continue
-    rm -f "$file" && echo "    pruned (retired ${kind%s}): $file"
+    if folder_is_setup_owned "$dir"; then
+      rm -f "$file" && echo "    pruned (retired ${kind%s}): $file"
+    else
+      echo "    kept (retired ${kind%s} in a linked folder): $file"
+    fi
   done
 }
 

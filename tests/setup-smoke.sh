@@ -456,6 +456,14 @@ printf '%s\n' '---' 'name: retired-notes' '---' \
 printf '%s\n' 'policy:' '  allow_implicit_invocation: false' \
   >"$CODEX_COMMAND_SKILLS/retired-notes/agents/openai.yaml"
 echo 'my notes' >"$CODEX_COMMAND_SKILLS/retired-notes/notes.md"
+# A linked agents folder is the user's, so its target keeps the policy file.
+LINKED_AGENTS="$TEST_ROOT/linked-agents"
+mkdir -p "$CODEX_COMMAND_SKILLS/retired-linked" "$LINKED_AGENTS"
+printf '%s\n' '---' 'name: retired-linked' '---' \
+  '<!-- agents-grimoire: generated from commands/retired-linked.toml -->' \
+  >"$CODEX_COMMAND_SKILLS/retired-linked/SKILL.md"
+printf '%s\n' 'policy:' '  allow_implicit_invocation: false' >"$LINKED_AGENTS/openai.yaml"
+ln -s "$LINKED_AGENTS" "$CODEX_COMMAND_SKILLS/retired-linked/agents"
 # The marker counts only right after frontmatter that opens on line 1.
 mkdir -p "$CODEX_COMMAND_SKILLS/quoted-marker"
 printf '%s\n' '# My skill' '---' 'name: quoted' '---' \
@@ -507,7 +515,26 @@ test -f "$CODEX_COMMAND_SKILLS/quoted-marker/SKILL.md" || {
   echo "setup smoke test failed: a marker outside the frontmatter claimed a personal skill" >&2
   exit 1
 }
-rm -r "$CODEX_COMMAND_SKILLS/retired-notes" "$CODEX_COMMAND_SKILLS/quoted-marker"
+test -f "$LINKED_AGENTS/openai.yaml" || {
+  echo "setup smoke test failed: pruning followed a linked agents folder" >&2
+  exit 1
+}
+test -L "$CODEX_COMMAND_SKILLS/retired-linked/agents"
+rm -r "$CODEX_COMMAND_SKILLS/retired-notes" "$CODEX_COMMAND_SKILLS/quoted-marker" \
+  "$CODEX_COMMAND_SKILLS/retired-linked"
+# Setup does not write a current command skill's policy through a link either.
+printf '%s\n' 'my policy' >"$LINKED_AGENTS/openai.yaml"
+rm -r "$CODEX_COMMAND_SKILLS/commit/agents"
+ln -s "$LINKED_AGENTS" "$CODEX_COMMAND_SKILLS/commit/agents"
+HOME="$FAKE_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
+  "$PROJECT_ROOT/setup.sh" --only=codex none >"$TEST_ROOT/command-skills-link.out" 2>&1
+test "$(cat "$LINKED_AGENTS/openai.yaml")" = 'my policy' || {
+  echo "setup smoke test failed: setup wrote a command skill policy through a linked agents folder" >&2
+  exit 1
+}
+grep -Fq "preserved existing $CODEX_COMMAND_SKILLS/commit; its agents folder is a link" \
+  "$TEST_ROOT/command-skills-link.out"
+rm "$CODEX_COMMAND_SKILLS/commit/agents"
 test ! -e "$FAKE_HOME/.agents/skills/commit"
 test "$(cat "$AGY_COMMAND_SKILLS/commit/SKILL.md")" = 'personal commit skill'
 grep -Fq "preserved existing $AGY_COMMAND_SKILLS/commit" "$TEST_ROOT/command-skills.out"

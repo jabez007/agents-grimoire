@@ -782,6 +782,11 @@ install_command_skills() {
       echo "    preserved existing $skill_dir"
       continue
     fi
+    # A linked agents folder is the user's, so setup writes nothing through it.
+    if [ -L "$skill_dir/agents" ]; then
+      echo "    preserved existing $skill_dir; its agents folder is a link"
+      continue
+    fi
     desc=$(extract_toml_string "$cmd_file" description)
     desc=$(printf '%s' "${desc:-Custom command}" | escape_yaml_double_quoted)
     mkdir -p "$skill_dir/agents"
@@ -799,12 +804,14 @@ install_command_skills() {
   done
 
   # Remove only the files setup wrote. Anything the user added keeps the
-  # folder, so the skill stops loading but nothing of theirs is deleted.
+  # folder, so the skill stops loading but nothing of theirs is deleted. A
+  # linked agents folder is the user's too, so the prune leaves its target.
   for skill_dir in "$dest_dir"/*; do
     source=$(command_skill_source "$skill_dir")
     [ -n "$source" ] && [ ! -f "$COMMANDS_DIR/$source" ] || continue
     rm -f "$skill_dir/SKILL.md"
-    if [ "$(cat "$skill_dir/agents/openai.yaml" 2>/dev/null)" = "${COMMAND_SKILL_POLICY%$'\n'}" ]; then
+    if [ ! -L "$skill_dir/agents" ] &&
+      [ "$(cat "$skill_dir/agents/openai.yaml" 2>/dev/null)" = "${COMMAND_SKILL_POLICY%$'\n'}" ]; then
       rm -f "$skill_dir/agents/openai.yaml"
     fi
     rmdir "$skill_dir/agents" 2>/dev/null || true

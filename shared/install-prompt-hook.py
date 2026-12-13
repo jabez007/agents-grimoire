@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Merge the repository's per-prompt hook into Claude settings, preserving other hooks.
+"""Merge the repository's per-prompt hook into a client's hook settings, preserving other hooks.
 
-The hook prints the unslop skill, then each reminder file, on every prompt.
+Claude Code's settings.json and Codex's hooks.json share this format. The hook
+prints the unslop skill, then each reminder file, on every prompt. With
+--antigravity, it writes a named PreInvocation hook into Antigravity's hooks.json
+instead, which injects the same files once per turn.
 """
 
 import json
@@ -15,6 +18,9 @@ import tempfile
 # Installed settings on every machine carry this suffix, so it keeps the name
 # it had when the hook printed only unslop. Renaming it would orphan those hooks.
 MARKER = " # agents-grimoire: unslop"
+# Antigravity's hooks.json keys each hook by name, so setup owns this one name.
+ANTIGRAVITY_HOOK = "agents-grimoire-unslop"
+ANTIGRAVITY_RUNNER = Path(__file__).resolve().with_name("antigravity-prompt-hook.py")
 
 
 def read_settings(settings_path):
@@ -22,7 +28,7 @@ def read_settings(settings_path):
     original = settings_path.read_bytes() if settings_path.exists() else None
     settings = json.loads(original) if original and original.strip() else {}
     if not isinstance(settings, dict):
-        raise ValueError("Claude settings must be a JSON object")
+        raise ValueError("hook settings must be a JSON object")
     return original, settings
 
 
@@ -45,21 +51,32 @@ def merge_prompt_hook(settings, command):
     hooks = settings.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError("settings.hooks must be an object")
+    # Check every event, not only ours: a file with a broken entry is the
+    # user's to fix, and rewriting it would hide the problem.
+    for event, event_groups in hooks.items():
+        if not isinstance(event_groups, list):
+            raise ValueError(f"hooks.{event} must be an array")
+        for group in event_groups:
+            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+                raise ValueError(f"each {event} group must contain a hooks array")
+            if not all(isinstance(hook, dict) for hook in group["hooks"]):
+                raise ValueError("each hook must be an object")
     groups = hooks.setdefault("UserPromptSubmit", [])
-    if not isinstance(groups, list):
-        raise ValueError("hooks.UserPromptSubmit must be an array")
 
     updated = []
     for group in groups:
-        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-            raise ValueError("each UserPromptSubmit group must contain a hooks array")
-        if not all(isinstance(hook, dict) for hook in group["hooks"]):
-            raise ValueError("each hook must be an object")
         remaining = [hook for hook in group["hooks"] if not is_managed(hook)]
         if remaining or not group["hooks"]:
             updated.append({**group, "hooks": remaining})
     updated.append({"hooks": [{"type": "command", "command": command, "timeout": 5}]})
     hooks["UserPromptSubmit"] = updated
+
+
+def merge_antigravity_hook(settings, command):
+    """Point the managed named hook at command, leaving every other named hook alone."""
+    settings[ANTIGRAVITY_HOOK] = {
+        "PreInvocation": [{"type": "command", "command": command, "timeout": 5}]
+    }
 
 
 def write_settings(settings_path, original, settings):
@@ -73,7 +90,7 @@ def write_settings(settings_path, original, settings):
         )
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(original)
-        print(f"  Backed up Claude settings: {backup}")
+        print(f"  Backed up hook settings: {backup}")
     descriptor, temporary = tempfile.mkstemp(
         prefix="." + settings_path.name + ".", dir=settings_path.parent
     )
@@ -88,16 +105,22 @@ def write_settings(settings_path, original, settings):
             os.unlink(temporary)
 
 
-def install(settings_path, prompt_paths):
-    """Write one managed UserPromptSubmit hook that prints every file in prompt_paths, in order."""
+def install(settings_path, prompt_paths, antigravity=False):
+    """Write one managed hook that supplies every file in prompt_paths, in order."""
     # Update a linked settings file's target, preserving the user's symlink.
     settings_path = settings_path.resolve()
     prompt_paths = [path.resolve(strict=True) for path in prompt_paths]
     original, settings = read_settings(settings_path)
-    command = (
-        "cat " + " ".join(shlex.quote(str(path)) for path in prompt_paths) + MARKER
-    )
-    merge_prompt_hook(settings, command)
+    if antigravity:
+        command = shlex.join(
+            [sys.executable, str(ANTIGRAVITY_RUNNER), *map(str, prompt_paths)]
+        )
+        merge_antigravity_hook(settings, command)
+    else:
+        command = (
+            "cat " + " ".join(shlex.quote(str(path)) for path in prompt_paths) + MARKER
+        )
+        merge_prompt_hook(settings, command)
     if original and original.strip() and json.loads(original) == settings:
         print(f"  Prompt hook already configured: {settings_path}")
         return
@@ -107,10 +130,13 @@ def install(settings_path, prompt_paths):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) < 3:
+        arguments = sys.argv[1:]
+        antigravity = arguments[:1] == ["--antigravity"]
+        arguments = arguments[antigravity:]
+        if len(arguments) < 2:
             raise ValueError(
-                "usage: install-prompt-hook.py SETTINGS SKILL [REMINDER...]"
+                "usage: install-prompt-hook.py [--antigravity] SETTINGS SKILL [REMINDER...]"
             )
-        install(Path(sys.argv[1]), [Path(argument) for argument in sys.argv[2:]])
+        install(Path(arguments[0]), [Path(argument) for argument in arguments[1:]], antigravity)
     except (OSError, ValueError) as error:
-        sys.exit(f"Cannot configure Claude prompt hook: {error}")
+        sys.exit(f"Cannot configure prompt hook: {error}")

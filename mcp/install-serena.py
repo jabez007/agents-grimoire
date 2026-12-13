@@ -192,7 +192,7 @@ def main():
     parser.add_argument("--install", type=Path, metavar="UV")
     parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin")
     parser.add_argument("--installed", action="store_true")
-    parser.add_argument("client", nargs="?", choices=("claude", "codex", "gemini", "antigravity", "opencode", "pi"))
+    parser.add_argument("client", nargs="?", choices=("claude", "codex", "antigravity", "opencode", "pi"))
     parser.add_argument("launcher", nargs="?")
     args = parser.parse_args()
     if args.install:

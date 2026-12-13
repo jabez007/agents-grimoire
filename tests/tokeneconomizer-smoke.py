@@ -124,6 +124,7 @@ class Fixture(unittest.TestCase):
             "CODEX_HOME",
             "CLAUDE_CONFIG_DIR",
             "PI_CODING_AGENT_DIR",
+            "PI_POLY_PROFILE",
             "TOKENECONOMIZER_HOME",
         ):
             self.env.pop(key, None)
@@ -357,11 +358,11 @@ class SetupTests(Fixture):
         self.assertFalse(any(call[0] == "claude" for call in self.calls()))
 
     def test_unsupported_clients_are_reported_without_registration(self):
-        for cli in ("gemini", "agy", "pi"):
+        for cli in ("agy", "pi"):
             self.stub(cli, "")
         self.helper("--install")
         result = self.setup("--skip=codex", "--with-tokeneconomizer", "none")
-        for cli in ("gemini", "antigravity", "opencode", "pi"):
+        for cli in ("antigravity", "opencode", "pi"):
             self.assertIn(
                 f"{cli}: TokenEconomizer registration is not supported", result.stdout
             )

@@ -25,8 +25,8 @@ Agent.
   leaving less tech debt than the task found, and reporting checks that ran. Setup
   installs it ahead of the soul, so a soul adds voice and focus on top of it. A
   project's own `AGENTS.md` adds stack conventions and project facts.
-- **Souls** (`souls/`). Optional personalities that setup installs as each CLI's global
-  instructions: `cipher`, `faolan`, `gilfoyle`, `kernel`, and `trace`.
+- **[Souls](#choosing-a-soul)** (`souls/`). Optional personalities that setup installs
+  as global instructions for the selected CLIs.
 - **Authority policy** ([`instructions/authority.md`](instructions/authority.md)). The
   skills come from different authors and disagree about when to create files and when
   to stop for the user. This file settles those cases ahead of any skill.
@@ -53,6 +53,20 @@ use one soul across several agents.
 
 [`docs/building-modular-agentic-software-development.md`](docs/building-modular-agentic-software-development.md)
 is the research report behind the role-based agent design.
+
+### Choosing a soul
+
+Use the name in the first column with `./setup.sh`. A soul changes what the
+agent pays attention to. Its tools and permissions stay the same.
+
+| Setup name | What the soul pays attention to |
+| --- | --- |
+| [`cipher`](souls/cipher.md) | Which security risks are plausible and which controls reduce them. |
+| [`elara`](souls/elara.md) | Past decisions and unfinished work worth revisiting as circumstances change. |
+| [`faolan`](souls/faolan.md) | Who a decision affects, what each person wants to protect, and what a small experiment could settle. |
+| [`gilfoyle`](souls/gilfoyle.md) | Which defects block approval and whether safeguards justify their cost. |
+| [`kernel`](souls/kernel.md) | How components interact and how the next engineer will diagnose a failure. |
+| [`trace`](souls/trace.md) | What public records support and how to reduce privacy risks. |
 
 ## Installation
 
